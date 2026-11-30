@@ -174,8 +174,7 @@ function unpackTypedArray (array) {
     array.byteLength + array.byteOffset)
 }
 
-function extractVideoFrame (video) {
-  const frame = video.currentFrame
+function extractVideoFrame (frame) {
   if (frame == null) {
     return { width: 0, height: 0, data: new Uint8Array(0) }
   }
@@ -186,8 +185,9 @@ function extractVideoFrame (video) {
 }
 
 function extractImageData (pixels) {
-  if (pixels !== null && typeof pixels === 'object' && 'currentFrame' in pixels) {
-    return extractVideoFrame(pixels)
+  if (pixels !== null && typeof pixels === 'object' && typeof pixels.captureStream === 'function') {
+    const [track] = pixels.captureStream().getVideoTracks()
+    return extractVideoFrame(track ? track.currentFrame : null)
   }
   if (typeof pixels === 'object' && typeof pixels.width !== 'undefined' && typeof pixels.height !== 'undefined') {
     if (typeof pixels.data !== 'undefined') {

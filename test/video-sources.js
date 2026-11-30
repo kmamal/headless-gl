@@ -9,7 +9,11 @@ class FakeVideo {
     this.height = 0
     this.videoWidth = frame ? frame.width : 0
     this.videoHeight = frame ? frame.height : 0
-    this.currentFrame = frame
+    this.track = { kind: 'video', currentFrame: frame }
+  }
+
+  captureStream () {
+    return { getVideoTracks: () => [this.track] }
   }
 }
 
@@ -50,6 +54,16 @@ for (const webgl2 of [false, true]) {
     t.deepEqual(flipped.subarray(0, 12), frame.data.subarray(12, 24), 'rows are flipped')
     t.deepEqual(flipped.subarray(12, 24), frame.data.subarray(0, 12), 'rows are flipped')
 
+    gl.getExtension('STACKGL_destroy_context').destroy()
+    t.end()
+  })
+
+  tape(`${name}: an element without a video track uploads an empty texture`, function (t) {
+    const gl = createContext(4, 4, { createWebGL2Context: webgl2 })
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+    const audio = { captureStream: () => ({ getVideoTracks: () => [] }) }
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, audio)
+    t.equal(gl.getError(), gl.NO_ERROR)
     gl.getExtension('STACKGL_destroy_context').destroy()
     t.end()
   })
