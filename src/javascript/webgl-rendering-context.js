@@ -62,8 +62,9 @@ const { getEXTTextureCompressionRGTC } = require('./extensions/ext-texture-compr
 const { getEXTTextureCompressionBPTC } = require('./extensions/ext-texture-compression-bptc')
 const { getWebGLCompressedTextureETC } = require('./extensions/webgl-compressed-texture-etc')
 const { getWebGLCompressedTextureASTC } = require('./extensions/webgl-compressed-texture-astc')
-const { getWebGLLoseContext } = require('./extensions/webgl-lose-context')
+const { getWebGLLoseContext, markContextLost } = require('./extensions/webgl-lose-context')
 const { getWebGLProvokingVertex } = require('./extensions/webgl-provoking-vertex')
+const { stopReleaseOnClose } = require('./window')
 
 // The longest uniform and attribute locations, from the WebGL 1.0 and 2.0 specs.
 const WEBGL1_MAX_LOCATION_LENGTH = 256
@@ -195,6 +196,14 @@ function wrapContext (ctx) {
           return lostResult(ctx, name, args)
         }
         return method.apply(ctx, args)
+      }
+    }
+  }
+
+  if (ctx._window) {
+    wrapper.swap = function () {
+      if (!ctx._contextLost) {
+        ctx.swap()
       }
     }
   }
@@ -707,6 +716,17 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     }
     this.bindTexture(this.TEXTURE_2D, prevTexture)
     this.bindRenderbuffer(this.RENDERBUFFER, prevRenderbuffer)
+  }
+
+  // Shows the drawing buffer in the context's window, and then clears it unless preserveDrawingBuffer is set, as a browser does when it composites a canvas.
+  swap () {
+    if (this._window.destroyed) {
+      throw new Error('window is destroyed')
+    }
+    const clear = !this._contextAttributes.preserveDrawingBuffer
+    if (!super.swap(this._drawingBuffer._framebuffer, this.drawingBufferWidth, this.drawingBufferHeight, clear)) {
+      markContextLost(this, false)
+    }
   }
 
   // Reallocates the drawing buffer for a canvas of this size, as setting a canvas's width or height does: it's at least 1x1 and no larger than the GPU allows, and it's cleared even when its size doesn't change.
@@ -2010,6 +2030,7 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
   }
 
   destroy () {
+    stopReleaseOnClose(this)
     super.destroy()
     // Every native call throws after this, so the canvas checks it.
     this._destroyed = true
