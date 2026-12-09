@@ -219,6 +219,14 @@ const canvasImage = Symbol('canvasImage')
 // A canvas with a WebGL context gives its drawing buffer, whether it's a HeadlessCanvas or another library's canvas that wraps a headless-gl context, which its getContext returns once getContext('2d') has returned null. Asking then can't create a context.
 function imageData (pixels) {
   if (pixels !== null && typeof pixels === 'object') {
+    if (typeof pixels.captureStream === 'function') {
+      const [track] = pixels.captureStream().getVideoTracks()
+      const frame = track ? track.currentFrame : null
+      if (frame == null) {
+        return { width: 0, height: 0, data: new Uint8Array(0) }
+      }
+      return frame.format === undefined || frame.format === 'rgba' ? frame : null
+    }
     if (typeof pixels[canvasImage] === 'function') {
       return pixels[canvasImage]()
     }
