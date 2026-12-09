@@ -479,6 +479,10 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
       {"EXT_texture_compression_rgtc", {"GL_EXT_texture_compression_rgtc"}});
   webGLToANGLEExtensions.insert(
       {"EXT_texture_compression_bptc", {"GL_EXT_texture_compression_bptc"}});
+  webGLToANGLEExtensions.insert(
+      {"WEBGL_compressed_texture_etc", {"GL_ANGLE_compressed_texture_etc"}});
+  webGLToANGLEExtensions.insert(
+      {"WEBGL_compressed_texture_astc", {"GL_KHR_texture_compression_astc_ldr"}});
   if (createWebGL2Context) {
     webGLToANGLEExtensions.insert({"EXT_color_buffer_float", {"GL_EXT_color_buffer_float"}});
     webGLToANGLEExtensions.insert({"WEBGL_provoking_vertex", {"GL_ANGLE_provoking_vertex"}});
