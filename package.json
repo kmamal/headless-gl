@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "@stackgl/gl-conformance": "2.3.2",
+    "@kmamal/sdl": "1.0.0-12",
     "angle-normals": "^1.0.0",
     "bunny": "^1.0.1",
     "faucet": "^0.0.4",
