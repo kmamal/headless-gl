@@ -690,6 +690,58 @@ GL_METHOD(Destroy) {
   inst->dispose();
 }
 
+bool WebGLRenderingContext::restoreContext() {
+  if (state != GLCONTEXT_STATE_OK) {
+    return false;
+  }
+
+  EGLint contextAttribs[] = {EGL_CONTEXT_CLIENT_VERSION,
+                             isWebGL2 ? 3 : 2,
+                             EGL_CONTEXT_WEBGL_COMPATIBILITY_ANGLE,
+                             EGL_TRUE,
+                             EGL_CONTEXT_OPENGL_BACKWARDS_COMPATIBLE_ANGLE,
+                             EGL_FALSE,
+                             EGL_ROBUST_RESOURCE_INITIALIZATION_ANGLE,
+                             EGL_TRUE,
+                             EGL_NONE};
+  EGLContext restored = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttribs);
+  if (restored == EGL_NO_CONTEXT) {
+    return false;
+  }
+
+  if (!eglMakeCurrent(display, surface, surface, restored)) {
+    eglDestroyContext(display, restored);
+    ACTIVE = NULL;
+    return false;
+  }
+
+  eglDestroyContext(display, context);
+  context = restored;
+  ACTIVE = this;
+
+  objects.clear();
+  errorSet.clear();
+  unpack_flip_y = false;
+  unpack_premultiply_alpha = false;
+  unpack_colorspace_conversion = 0x9244;
+  unpack_alignment = 4;
+
+  enabledExtensions = GetStringSetFromCString((const char *)glGetString(GL_EXTENSIONS));
+  requestableExtensions =
+      GetStringSetFromCString((const char *)glGetString(GL_REQUESTABLE_EXTENSIONS_ANGLE));
+  if (requestableExtensions.count("GL_EXT_texture_storage")) {
+    glRequestExtensionANGLE("GL_EXT_texture_storage");
+  }
+
+  return true;
+}
+
+GL_METHOD(RestoreContext) {
+  Nan::HandleScope();
+  WebGLRenderingContext *inst = node::ObjectWrap::Unwrap<WebGLRenderingContext>(info.This());
+  info.GetReturnValue().Set(Nan::New<v8::Boolean>(inst->restoreContext()));
+}
+
 GL_METHOD(Uniform1f) {
   GL_BOILERPLATE;
 
