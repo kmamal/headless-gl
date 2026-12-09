@@ -1,6 +1,7 @@
 const bits = require('bit-twiddle')
 const { backendsToTry, supportedBackendsMessage, withSwiftShaderDriverFiles } = require('./backend')
 const { NativeWebGLRenderingContext } = require('./native-gl')
+const { windowHandle, isWaylandHandle } = require('./window')
 const { WebGLContextAttributes } = require('./webgl-context-attributes')
 const { WebGLRenderingContextHelper, wrapContext } = require('./webgl-rendering-context')
 const { WebGLTextureUnit } = require('./webgl-texture-unit')
@@ -41,18 +42,31 @@ const CPU_RENDERERS = /llvmpipe|softpipe|SwiftShader|Microsoft Basic Render Driv
 // Creates the native context on the first of the backends that the canvas's backend allows that works, which for 'auto' can be one of several.
 // With failIfMajorPerformanceCaveat, a backend whose context would render on the CPU doesn't count as working.
 // When none works, the error gives each one's reason.
-function createNativeContext (canvas, contextType, failIfMajorPerformanceCaveat) {
+function createNativeContext (canvas, contextType, failIfMajorPerformanceCaveat, alpha) {
+  const handle = canvas._window ? windowHandle(canvas._window) : null
   let backends
-  try {
-    backends = backendsToTry(canvas._backend || 'auto')
-  } catch (error) {
-    throw creationError(`Error creating WebGLContext: ${error.message}`)
+  if (handle && isWaylandHandle(handle)) {
+    // ANGLE only has Wayland windows in its Vulkan backend, on a display the native code creates for the window.
+    backends = ['vulkan']
+  } else {
+    try {
+      backends = backendsToTry(canvas._backend || 'auto')
+    } catch (error) {
+      throw creationError(`Error creating WebGLContext: ${error.message}`)
+    }
+    if (handle) {
+      // SwiftShader's display is headless.
+      backends = backends.filter(backend => backend !== 'swiftshader')
+      if (backends.length === 0) {
+        throw creationError('Error creating WebGLContext: The swiftshader backend can\'t present to a window.')
+      }
+    }
   }
   const failures = []
   for (const backend of backends) {
     let ctx
     try {
-      ctx = withSwiftShaderDriverFiles(backend, () => new WebGLRenderingContextHelper(contextType, backend))
+      ctx = withSwiftShaderDriverFiles(backend, () => new WebGLRenderingContextHelper(contextType, backend, handle, alpha))
     } catch (error) {
       failures.push({ backend, message: error.message })
       continue
@@ -103,12 +117,13 @@ function createContextFor (canvas, attributes, contextType) {
   contextAttributes.premultipliedAlpha =
     contextAttributes.premultipliedAlpha && contextAttributes.alpha
 
-  const ctx = createNativeContext(canvas, contextType, contextAttributes.failIfMajorPerformanceCaveat)
+  const ctx = createNativeContext(canvas, contextType, contextAttributes.failIfMajorPerformanceCaveat, contextAttributes.alpha)
 
   ctx._ = CONTEXT_COUNTER++
 
   ctx._contextAttributes = contextAttributes
   ctx._canvas = canvas
+  ctx._window = canvas._window
 
   ctx._destroyed = false
   ctx._contextLost = false

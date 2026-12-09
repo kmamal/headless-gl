@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "@kmamal/gl-conformance": "2.3.2",
+    "@kmamal/sdl": "1.0.0-12",
     "detect-libc": "2.1.2",
     "nan": "2.30.0",
     "node-gyp": "13.1.0",

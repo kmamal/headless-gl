@@ -1,5 +1,6 @@
 const { markAsUncloneable } = require('worker_threads')
 const { requestedBackend } = require('./backend')
+const { requestedWindow } = require('./window')
 const { createContextFor } = require('./create-context')
 const { WebGL2RenderingContext, canvasImage, transparentImage, unwrapContext } = require('./webgl-rendering-context')
 
@@ -36,6 +37,8 @@ class HeadlessCanvas extends EventTarget {
     this._width = toCanvasSize(width, 'width')
     this._height = toCanvasSize(height, 'height')
     this._backend = requestedBackend(options)
+    // The @kmamal/sdl window its context presents to with swap, or null.
+    this._window = requestedWindow(options)
     // Nothing reads it. It's there for code that styles a canvas as it resizes it, as three.js's setSize does, which would throw without it.
     this.style = {}
     // The context's wrapper, which gl.canvas is called on. It isn't enumerable, so code that walks a context's properties, such as the conformance tests' argument printer, doesn't walk into the wrapper's constants and methods.
