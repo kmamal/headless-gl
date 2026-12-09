@@ -411,6 +411,16 @@ function canvasContext (pixels) {
   return undefined
 }
 
+// A video element's current frame, as ImageData-like pixels, which are empty before it has one, or null for a frame that isn't RGBA.
+function videoFrame (video) {
+  const [track] = video.captureStream().getVideoTracks()
+  const frame = track ? track.currentFrame : null
+  if (frame == null) {
+    return { width: 0, height: 0, data: new Uint8Array(0) }
+  }
+  return frame.format === undefined || frame.format === 'rgba' ? frame : null
+}
+
 // What texture uploads take an image source as: ImageData-like pixels, with the kind of source they're from, or null for something that isn't one.
 // The kind is 'canvas', 'image' for an image, which is drawn on a document's canvas to read it, or 'pixels' for ImageData and other objects with pixels in a data array.
 // A canvas with a WebGL context gives its drawing buffer, or transparent black before it has a context or once that's destroyed or lost. Reading the drawing buffer back is a check point for a GPU reset, as watchForResets explains.
@@ -425,9 +435,11 @@ function imageData (pixels, ctx) {
   if (ctx === false) {
     return null
   }
-  const image = ctx === undefined
-    ? extractImageData(pixels)
-    : ctx && !ctx._destroyed && !ctx._checkReset() ? ctx._drawingBufferImage() : transparentImage(pixels.width, pixels.height)
+  const image = typeof pixels.captureStream === 'function'
+    ? videoFrame(pixels)
+    : ctx === undefined
+      ? extractImageData(pixels)
+      : ctx && !ctx._destroyed && !ctx._checkReset() ? ctx._drawingBufferImage() : transparentImage(pixels.width, pixels.height)
   if (image === null) {
     return null
   }
