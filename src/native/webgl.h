@@ -40,6 +40,19 @@ enum GLContextState {
 
 bool CaseInsensitiveCompare(const std::string &a, const std::string &b);
 
+#if defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+#define LINUX_NATIVE_DATA
+#endif
+
+#ifdef LINUX_NATIVE_DATA
+// The native window handle that @kmamal/sdl gives on Linux and the BSDs. @kmamal/sdl, @kmamal/gl and @kmamal/gpu share this layout.
+struct LinuxNativeData {
+  uint64_t subsystem; // 1 = x11, 2 = wayland
+  void *display;      // Display* | wl_display*
+  uintptr_t window;   // Window XID | wl_egl_window*
+};
+#endif
+
 using GLObjectReference = std::pair<GLuint, GLObjectType>;
 using WebGLToANGLEExtensionsMap =
     std::map<std::string, std::vector<std::string>, decltype(&CaseInsensitiveCompare)>;
@@ -103,7 +116,9 @@ struct WebGLRenderingContext : public node::ObjectWrap {
   }
 
   // Constructor. backend names the ANGLE backend to create the context on, as the JavaScript backend option does, or is empty for ANGLE's default display. highPerformance says whether the context's powerPreference is 'high-performance', which DisplayName explains.
-  WebGLRenderingContext(bool createWebGL2Context, const std::string &backend, bool highPerformance);
+  // windowHandle is the native handle of the window the context presents to, or null for a context without a window. alpha says whether the window's surface should have an alpha channel.
+  WebGLRenderingContext(bool createWebGL2Context, const std::string &backend, bool highPerformance,
+                        void *windowHandle, bool alpha);
   virtual ~WebGLRenderingContext();
 
   // Context validation
@@ -154,6 +169,16 @@ struct WebGLRenderingContext : public node::ObjectWrap {
 
   static NAN_METHOD(New);
   static NAN_METHOD(Destroy);
+
+  // Whether the context presents to a window, and what its last swap failed with.
+  bool hasWindow;
+  bool framebufferBlitNV;
+  EGLint swapError;
+  void requestPresentExtensions();
+  bool swap(GLuint framebuffer, GLint width, GLint height, bool clear);
+  static NAN_METHOD(Swap);
+  void releaseWindow();
+  static NAN_METHOD(ReleaseWindow);
 
   static NAN_METHOD(VertexAttribDivisorANGLE);
   static NAN_METHOD(DrawArraysInstancedANGLE);

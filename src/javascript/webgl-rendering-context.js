@@ -89,6 +89,7 @@ const { getEXTDisjointTimerQueryWebGL2, QUERY_COUNTER_BITS_EXT, TIMESTAMP_EXT } 
 const { WebGLLoseContext } = require('./extensions/webgl-lose-context')
 const { LostContext, afterTask, createdName, watchForResets } = require('./lost-context')
 const { isFloatPixels, sourceColorSpace, toColorSpace } = require('./color-spaces')
+const { stopReleaseOnClose } = require('./window')
 
 // The pixelFormats of float ImageData: the HTML spec's 'rgba-float16', and 'rgba-float32', which Chrome and @napi-rs/canvas also take.
 const FLOAT_PIXEL_FORMATS = ['rgba-float16', 'rgba-float32']
@@ -361,6 +362,15 @@ function wrapContext (ctx, wrapper) {
       }
     }
   })
+
+  // A lost context has nothing to show, so swapping it does nothing.
+  if (ctx._window) {
+    newWrapper.swap = function () {
+      if (current instanceof WebGLRenderingContextHelper) {
+        current.swap()
+      }
+    }
+  }
 
   rebinders.set(newWrapper, bind)
   bind(ctx)
@@ -888,6 +898,17 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     }
     this.bindTexture(this.TEXTURE_2D, prevTexture)
     this.bindRenderbuffer(this.RENDERBUFFER, prevRenderbuffer)
+  }
+
+  // Shows the drawing buffer in the context's window, and then clears it unless preserveDrawingBuffer is set, as a browser does when it composites a canvas. With antialiasing, the window shows the resolved drawing buffer. When ANGLE has lost the context, it's lost as after a GPU reset.
+  swap () {
+    if (this._window.destroyed) {
+      throw new Error('window is destroyed')
+    }
+    const clear = !this._contextAttributes.preserveDrawingBuffer
+    if (!super.swap(this._drawingBuffer._framebuffer, this.drawingBufferWidth, this.drawingBufferHeight, clear)) {
+      this._loseToReset()
+    }
   }
 
   // Reallocates and clears the drawing buffer for a canvas of this size, as changing a canvas's width or height does: it's at least 1x1 and no larger than the GPU allows.
@@ -2180,6 +2201,7 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
 
   // Frees the native resources, binds the wrapper to a LostContext, as the WebGL spec's lost context, and fires webglcontextlost at the canvas after this task, as browsers do. restorable says whether canceling that event lets the context be restored, and reset whether ANGLE lost it, as after a GPU reset. Returns the LostContext, or null for a context with no wrapper.
   _lose (restorable, reset = false) {
+    stopReleaseOnClose(this)
     if (reset) {
       // The native context's calls do nothing from now on, and it's destroyed after this task, so that a method that found the loss partway through, such as a texture upload of this context's own canvas, finishes rather than throw.
       super._markLost()

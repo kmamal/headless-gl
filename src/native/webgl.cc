@@ -481,7 +481,9 @@ static std::string EGLFailure(const char *eglFunction, const char *fallback) {
 
 // Returns the initialized display for a backend, or for ANGLE's default display when the name is empty, initializing it the first time.
 // On failure it returns EGL_NO_DISPLAY and sets errorMessage. A display that fails to initialize isn't kept, so a later context tries again.
-static EGLDisplay GetDisplay(const std::string &backend, std::string &errorMessage) {
+// A window on Wayland needs a display for its wl_display, which nativeDisplay is then, and backend the key DISPLAYS has it under. ANGLE only has Wayland in its Vulkan backend.
+static EGLDisplay GetDisplay(const std::string &backend, void *nativeDisplay,
+                             std::string &errorMessage) {
   auto found = WebGLRenderingContext::DISPLAYS.find(backend);
   if (found != WebGLRenderingContext::DISPLAYS.end()) {
     return found->second;
@@ -489,7 +491,9 @@ static EGLDisplay GetDisplay(const std::string &backend, std::string &errorMessa
 
   // Without a backend's attributes, this is ANGLE's default display, as eglGetDisplay(EGL_DEFAULT_DISPLAY) gives.
   std::vector<EGLAttrib> attributes;
-  if (!backend.empty() && !GetBackendDisplayAttributes(backend, attributes)) {
+  if (nativeDisplay) {
+    attributes = {EGL_PLATFORM_ANGLE_TYPE_ANGLE, EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE};
+  } else if (!backend.empty() && !GetBackendDisplayAttributes(backend, attributes)) {
     errorMessage = "Unknown backend " + backend;
     return EGL_NO_DISPLAY;
   }
@@ -504,7 +508,10 @@ static EGLDisplay GetDisplay(const std::string &backend, std::string &errorMessa
 
   lastEGLMessage.clear();
   // The null native display is the default one, as EGL_DEFAULT_DISPLAY is for eglGetDisplay.
-  EGLDisplay display = eglGetPlatformDisplay(EGL_PLATFORM_ANGLE_ANGLE, nullptr, attributes.data());
+  EGLDisplay display =
+      nativeDisplay
+          ? eglGetPlatformDisplay(EGL_PLATFORM_WAYLAND_EXT, nativeDisplay, attributes.data())
+          : eglGetPlatformDisplay(EGL_PLATFORM_ANGLE_ANGLE, nullptr, attributes.data());
   if (display == EGL_NO_DISPLAY) {
     errorMessage = EGLFailure("eglGetPlatformDisplay", "Couldn't get the display");
     return EGL_NO_DISPLAY;
@@ -539,10 +546,11 @@ static void ResetDisplay(const std::string &backend, EGLDisplay display) {
 }
 
 WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std::string &backend,
-                                             bool highPerformance)
+                                             bool highPerformance, void *windowHandle, bool alpha)
     : display(EGL_NO_DISPLAY), state(GLCONTEXT_STATE_INIT), unpack_flip_y(false),
       unpack_premultiply_alpha(false), unpack_colorspace_conversion(0x9244), unpack_alignment(4),
-      isWebGL2(createWebGL2Context), webGLToANGLEExtensions(&CaseInsensitiveCompare),
+      isWebGL2(createWebGL2Context), hasWindow(windowHandle != nullptr), framebufferBlitNV(false),
+      swapError(EGL_SUCCESS), webGLToANGLEExtensions(&CaseInsensitiveCompare),
       webGLToOptionalANGLEExtensions(&CaseInsensitiveCompare), next(NULL), prev(NULL) {
 
   // Uncomment on Windows to attach debugger
@@ -599,8 +607,28 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
     }
   }
 
+  EGLNativeWindowType window = 0;
+  void *nativeDisplay = nullptr;
+  if (hasWindow) {
+#ifdef LINUX_NATIVE_DATA
+    LinuxNativeData *native = static_cast<LinuxNativeData *>(windowHandle);
+    window = (EGLNativeWindowType)native->window;
+    // An X11 window is on the backend's own display, since its id is the same on every connection.
+    if (native->subsystem == 2) {
+      nativeDisplay = native->display;
+    }
+#else
+    window = *static_cast<EGLNativeWindowType *>(windowHandle);
+#endif
+  }
+
   displayKey = DisplayName(backend, highPerformance);
-  display = GetDisplay(displayKey, errorMessage);
+  if (nativeDisplay) {
+    std::ostringstream name;
+    name << "wayland:" << nativeDisplay;
+    displayKey = name.str();
+  }
+  display = GetDisplay(displayKey, nativeDisplay, errorMessage);
   if (display == EGL_NO_DISPLAY) {
     state = GLCONTEXT_STATE_ERROR;
     return;
@@ -625,6 +653,13 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
                           EGL_RENDERABLE_TYPE,
                           renderableTypeBit,
                           EGL_NONE};
+  // The window's surface is only presented to, so it needs no depth or stencil, and it has alpha only when the drawing buffer does.
+  if (hasWindow) {
+    attrib_list[1] = EGL_WINDOW_BIT;
+    attrib_list[9] = alpha ? 8 : 0;
+    attrib_list[11] = 0;
+    attrib_list[13] = 0;
+  }
   // The context is lost when the GPU is reset or runs out of memory, as WebGL contexts are in Chrome, where the display offers that, as every backend's does but macOS's OpenGL, and Linux's OpenGL with a driver that doesn't.
   EGLint version = createWebGL2Context ? 3 : 2;
   std::vector<EGLint> contextAttribs = {EGL_CONTEXT_CLIENT_VERSION,
@@ -639,14 +674,31 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
   EGLint num_config;
   for (int attempt = 0;; attempt++) {
     lastEGLMessage.clear();
-    if (!eglChooseConfig(display, attrib_list, &config, 1, &num_config)) {
+    // A window's config is the first with the alpha size asked for, since EGL sorts the ones with more first.
+    std::vector<EGLConfig> configs(hasWindow ? 64 : 1);
+    if (!eglChooseConfig(display, attrib_list, configs.data(), (EGLint)configs.size(),
+                         &num_config)) {
       errorMessage = EGLFailure("eglChooseConfig", "Couldn't choose a config");
-    } else if (num_config != 1) {
+    } else if (hasWindow && num_config < 1) {
+      errorMessage = std::string("No EGL config supports OpenGL ES ") + std::to_string(version) +
+                     " with 8-bit color on a window";
+      state = GLCONTEXT_STATE_ERROR;
+      return;
+    } else if (!hasWindow && num_config != 1) {
       errorMessage = std::string("No EGL config supports OpenGL ES ") + std::to_string(version) +
                      " with 8-bit color, 24-bit depth, and 8-bit stencil";
       state = GLCONTEXT_STATE_ERROR;
       return;
     } else {
+      config = configs[0];
+      for (EGLint i = 0; hasWindow && i < num_config; i++) {
+        EGLint alphaSize = 0;
+        eglGetConfigAttrib(display, configs[i], EGL_ALPHA_SIZE, &alphaSize);
+        if (alphaSize == attrib_list[9]) {
+          config = configs[i];
+          break;
+        }
+      }
       const char *displayExtensions = eglQueryString(display, EGL_EXTENSIONS);
       std::vector<EGLint> attribs = contextAttribs;
       if (displayExtensions && strstr(displayExtensions, "EGL_EXT_create_context_robustness")) {
@@ -674,7 +726,7 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
       return;
     }
     ResetDisplay(displayKey, display);
-    display = GetDisplay(displayKey, errorMessage);
+    display = GetDisplay(displayKey, nativeDisplay, errorMessage);
     if (display == EGL_NO_DISPLAY) {
       state = GLCONTEXT_STATE_ERROR;
       return;
@@ -682,11 +734,17 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
   }
 
   // The context draws into the drawing buffer that the JavaScript allocates, a framebuffer, so this surface only needs to exist.
-  EGLint surfaceAttribs[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+  // With a window, the surface is the window's, which swap presents the drawing buffer to.
   lastEGLMessage.clear();
-  surface = eglCreatePbufferSurface(display, config, surfaceAttribs);
+  if (hasWindow) {
+    surface = eglCreateWindowSurface(display, config, window, nullptr);
+  } else {
+    EGLint surfaceAttribs[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+    surface = eglCreatePbufferSurface(display, config, surfaceAttribs);
+  }
   if (surface == EGL_NO_SURFACE) {
-    errorMessage = EGLFailure("eglCreatePbufferSurface", "Couldn't create the surface");
+    errorMessage = hasWindow ? EGLFailure("eglCreateWindowSurface", "Couldn't create the window's surface")
+                             : EGLFailure("eglCreatePbufferSurface", "Couldn't create the surface");
     eglDestroyContext(display, context);
     state = GLCONTEXT_STATE_ERROR;
     return;
@@ -738,6 +796,7 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
   if (requestableExtensions.count("GL_EXT_texture_storage")) {
     glRequestExtensionANGLE("GL_EXT_texture_storage");
   }
+  requestPresentExtensions();
 
   // Select the depth of drawing buffers without stencil: 24 bits, as with stencil and in browsers. Mesa's llvmpipe computes polygon offsets in floating point, which loses small offsets of 32-bit depth.
   preferredDepth = GL_DEPTH_COMPONENT16;
@@ -1032,9 +1091,12 @@ GL_METHOD(New) {
   std::string backend = info[1]->IsString() ? *Nan::Utf8String(info[1]) : "";
   // Whether the context's powerPreference is 'high-performance'.
   bool highPerformance = info[2]->IsTrue();
+  // The native handle of the window to present to, as @kmamal/sdl gives it, and whether its surface has alpha.
+  void *windowHandle = info[3]->IsArrayBufferView() ? node::Buffer::Data(info[3]) : nullptr;
+  bool alpha = Nan::To<bool>(info[4]).FromMaybe(true);
 
-  WebGLRenderingContext *instance =
-      new WebGLRenderingContext(createWebGL2Context, backend, highPerformance);
+  WebGLRenderingContext *instance = new WebGLRenderingContext(
+      createWebGL2Context, backend, highPerformance, windowHandle, alpha);
 
   if (instance->state != GLCONTEXT_STATE_OK) {
     // The JavaScript lists the message under the backend, so it's only the reason.
@@ -1057,6 +1119,197 @@ GL_METHOD(Destroy) {
   GL_BOILERPLATE
 
   inst->dispose();
+}
+
+// WebGL1 presents the drawing buffer to the window with a blit, which OpenGL ES 2 only has as an extension.
+void WebGLRenderingContext::requestPresentExtensions() {
+  framebufferBlitNV = false;
+  if (!hasWindow || isWebGL2) {
+    return;
+  }
+  for (const char *extension : {"GL_ANGLE_framebuffer_blit", "GL_NV_framebuffer_blit"}) {
+    if (enabledExtensions.count(extension) == 0 && requestableExtensions.count(extension) != 0) {
+      glRequestExtensionANGLE(extension);
+    }
+  }
+  enabledExtensions = GetStringSetFromCString((const char *)glGetString(GL_EXTENSIONS));
+  framebufferBlitNV = enabledExtensions.count("GL_NV_framebuffer_blit") != 0;
+}
+
+// Copies the framebuffer that holds the drawing buffer to the window and shows it, then clears the drawing buffer if clear is set. The context's state and its GL errors stay as they are.
+// Returns false and sets swapError when it fails, with EGL_SUCCESS when the copy is what failed.
+bool WebGLRenderingContext::swap(GLuint framebuffer, GLint width, GLint height, bool clear) {
+  GLenum error;
+  for (int i = 0; i < 8 && (error = glGetError()) != GL_NO_ERROR; i++) {
+    errorSet.insert(error);
+  }
+
+  GLint readFramebuffer = 0;
+  GLint drawFramebuffer = 0;
+  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer);
+  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
+  GLboolean scissorTest = glIsEnabled(GL_SCISSOR_TEST);
+  if (scissorTest) {
+    glDisable(GL_SCISSOR_TEST);
+  }
+
+  // With antialiasing, the window shows the resolved drawing buffer, which framebuffer then is, and the clear is of the multisampled one that's drawn into.
+  if (multisampleFramebuffer) {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, multisampleFramebuffer);
+    resolveDrawingBuffer();
+  }
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+  GLint readBuffer = GL_COLOR_ATTACHMENT0;
+  if (isWebGL2) {
+    glGetIntegerv(GL_READ_BUFFER, &readBuffer);
+    if (readBuffer != GL_COLOR_ATTACHMENT0) {
+      glReadBuffer(GL_COLOR_ATTACHMENT0);
+    }
+    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    if (readBuffer != GL_COLOR_ATTACHMENT0) {
+      glReadBuffer(readBuffer);
+    }
+  } else if (framebufferBlitNV) {
+    glBlitFramebufferNV(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  } else {
+    glBlitFramebufferANGLE(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT,
+                           GL_NEAREST);
+  }
+  bool presented = glGetError() == GL_NO_ERROR;
+
+  bool swapped = false;
+  swapError = EGL_SUCCESS;
+  if (presented) {
+    swapped = eglSwapBuffers(display, surface);
+    if (!swapped) {
+      swapError = eglGetError();
+      if (swapError == EGL_CONTEXT_LOST) {
+        state = GLCONTEXT_STATE_LOST;
+        ACTIVE = NULL;
+        return false;
+      }
+    }
+  }
+
+  if (swapped && clear) {
+    GLfloat clearColor[4];
+    GLfloat clearDepth;
+    GLint clearStencil;
+    GLboolean colorMask[4];
+    GLboolean depthMask;
+    GLint stencilMask;
+    GLint stencilBackMask;
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, clearColor);
+    glGetFloatv(GL_DEPTH_CLEAR_VALUE, &clearDepth);
+    glGetIntegerv(GL_STENCIL_CLEAR_VALUE, &clearStencil);
+    glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+    glGetIntegerv(GL_STENCIL_WRITEMASK, &stencilMask);
+    glGetIntegerv(GL_STENCIL_BACK_WRITEMASK, &stencilBackMask);
+    GLboolean rasterizerDiscard = isWebGL2 && glIsEnabled(GL_RASTERIZER_DISCARD);
+    if (rasterizerDiscard) {
+      glDisable(GL_RASTERIZER_DISCARD);
+    }
+
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, multisampleFramebuffer ? multisampleFramebuffer : framebuffer);
+    drawingBufferChanged = true;
+    // Without WebGL2 or WEBGL_draw_buffers this sets an error, which is dropped below, and leaves the value.
+    GLint drawBuffer = GL_COLOR_ATTACHMENT0;
+    glGetIntegerv(GL_DRAW_BUFFER0, &drawBuffer);
+    GLenum drawBuffers[] = {GL_COLOR_ATTACHMENT0};
+    if (drawBuffer != GL_COLOR_ATTACHMENT0) {
+      if (isWebGL2) {
+        glDrawBuffers(1, drawBuffers);
+      } else {
+        glDrawBuffersEXT(1, drawBuffers);
+      }
+    }
+    glClearColor(0, 0, 0, 0);
+    glClearDepthf(1);
+    glClearStencil(0);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_TRUE);
+    glStencilMask(0xffffffff);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    if (drawBuffer != GL_COLOR_ATTACHMENT0) {
+      drawBuffers[0] = drawBuffer;
+      if (isWebGL2) {
+        glDrawBuffers(1, drawBuffers);
+      } else {
+        glDrawBuffersEXT(1, drawBuffers);
+      }
+    }
+
+    glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
+    glClearDepthf(clearDepth);
+    glClearStencil(clearStencil);
+    glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
+    glDepthMask(depthMask);
+    glStencilMaskSeparate(GL_FRONT, stencilMask);
+    glStencilMaskSeparate(GL_BACK, stencilBackMask);
+    if (rasterizerDiscard) {
+      glEnable(GL_RASTERIZER_DISCARD);
+    }
+  }
+
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, readFramebuffer);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer);
+  if (scissorTest) {
+    glEnable(GL_SCISSOR_TEST);
+  }
+  for (int i = 0; i < 8 && glGetError() != GL_NO_ERROR; i++) {
+  }
+
+  return swapped;
+}
+
+void WebGLRenderingContext::releaseWindow() {
+  if (!hasWindow || surface == EGL_NO_SURFACE) {
+    return;
+  }
+  if (state == GLCONTEXT_STATE_OK && eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context)) {
+    ACTIVE = this;
+  } else {
+    eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    ACTIVE = NULL;
+  }
+  eglDestroySurface(display, surface);
+  surface = EGL_NO_SURFACE;
+}
+
+GL_METHOD(ReleaseWindow) {
+  Nan::HandleScope();
+  WebGLRenderingContext *inst = node::ObjectWrap::Unwrap<WebGLRenderingContext>(info.This());
+  inst->releaseWindow();
+}
+
+// Returns false when the context was lost, and throws for other failures.
+GL_METHOD(Swap) {
+  GL_BOILERPLATE;
+
+  if (!inst->hasWindow) {
+    return Nan::ThrowError("The context has no window to swap.");
+  }
+  GLuint framebuffer = Nan::To<uint32_t>(info[0]).ToChecked();
+  GLint width = Nan::To<int32_t>(info[1]).ToChecked();
+  GLint height = Nan::To<int32_t>(info[2]).ToChecked();
+  bool clear = Nan::To<bool>(info[3]).ToChecked();
+
+  if (inst->swap(framebuffer, width, height, clear)) {
+    info.GetReturnValue().Set(Nan::New<v8::Boolean>(true));
+    return;
+  }
+  if (inst->swapError == EGL_CONTEXT_LOST) {
+    info.GetReturnValue().Set(Nan::New<v8::Boolean>(false));
+    return;
+  }
+  if (inst->swapError == EGL_SUCCESS) {
+    return Nan::ThrowError("Error presenting the drawing buffer to the window.");
+  }
+  std::ostringstream message;
+  message << "Error swapping buffers. (0x" << std::hex << inst->swapError << ")";
+  Nan::ThrowError(message.str().c_str());
 }
 
 GL_METHOD(Uniform1f) {

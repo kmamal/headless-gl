@@ -1,6 +1,7 @@
 const bits = require('bit-twiddle')
 const { backendsToTry, withSwiftShaderDriverFiles } = require('./backend')
 const { NativeWebGLRenderingContext, debug } = require('./native-gl')
+const { windowHandle, isWaylandHandle, releaseOnClose } = require('./window')
 const { WebGLContextAttributes } = require('./webgl-context-attributes')
 const { WebGLRenderingContextHelper, wrapContext } = require('./webgl-rendering-context')
 const { WebGLTextureUnit } = require('./webgl-texture-unit')
@@ -48,12 +49,22 @@ function nativeRenderer (ctx) {
 // With failIfMajorPerformanceCaveat, a backend whose context would render on the CPU doesn't count as working.
 // When none works, the error lists each backend with its reason, including those 'auto' couldn't try here. With NODE_DEBUG=gl, each one's reason is printed as it fails, after what ANGLE logged, and so is the backend that works.
 // highPerformance says whether the context's powerPreference is 'high-performance', which asks Metal for a discrete GPU, on a Mac that has one.
-function createNativeContext (canvas, contextType, failIfMajorPerformanceCaveat, highPerformance) {
+// With a window, alpha says whether the window's surface has an alpha channel.
+function createNativeContext (canvas, contextType, failIfMajorPerformanceCaveat, highPerformance, alpha) {
+  const handle = canvas._window ? windowHandle(canvas._window) : null
   let backends
-  try {
-    backends = backendsToTry(canvas._backend || 'auto')
-  } catch (error) {
-    throw creationError(`Couldn't create a WebGL context: ${error.message}`)
+  if (handle && isWaylandHandle(handle)) {
+    // ANGLE only has Wayland windows in its Vulkan backend, on a display the native code creates for the window.
+    backends = [{ backend: 'vulkan' }]
+  } else {
+    try {
+      backends = backendsToTry(canvas._backend || 'auto')
+    } catch (error) {
+      throw creationError(`Couldn't create a WebGL context: ${error.message}`)
+    }
+    if (handle) {
+      backends = backends.map(entry => entry.backend === 'swiftshader' && !entry.reason ? { backend: entry.backend, reason: "Can't present to a window, since its display is headless" } : entry)
+    }
   }
   // Each backend that couldn't be used, with the reason, for the message. NODE_DEBUG=gl prints the reason as each one fails.
   const failures = []
@@ -69,7 +80,7 @@ function createNativeContext (canvas, contextType, failIfMajorPerformanceCaveat,
     }
     let ctx
     try {
-      ctx = withSwiftShaderDriverFiles(backend, () => new WebGLRenderingContextHelper(contextType, backend, highPerformance))
+      ctx = withSwiftShaderDriverFiles(backend, () => new WebGLRenderingContextHelper(contextType, backend, highPerformance, handle, alpha))
     } catch (error) {
       fail(backend, error.message)
       continue
@@ -127,7 +138,7 @@ function createContextFor (canvas, attributes, contextType, wrapper, extensions)
     flag(attributes, 'desynchronized', false),
     flag(attributes, 'xrCompatible', false))
 
-  const ctx = createNativeContext(canvas, contextType, contextAttributes.failIfMajorPerformanceCaveat, contextAttributes.powerPreference === 'high-performance')
+  const ctx = createNativeContext(canvas, contextType, contextAttributes.failIfMajorPerformanceCaveat, contextAttributes.powerPreference === 'high-performance', contextAttributes.alpha)
 
   ctx._ = CONTEXT_COUNTER++
 
@@ -140,7 +151,11 @@ function createContextFor (canvas, attributes, contextType, wrapper, extensions)
     ctx._gpuCanvasCopies = false
   }
 
+  ctx._window = canvas._window
   ctx._destroyed = false
+  if (ctx._window) {
+    releaseOnClose(ctx)
+  }
   ctx._extensions = Object.assign({}, extensions)
   ctx._programs = {}
   ctx._shaders = {}
