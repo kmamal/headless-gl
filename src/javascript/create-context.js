@@ -111,6 +111,17 @@ function createContextFor (canvas, attributes, contextType) {
   ctx._canvas = canvas
 
   ctx._destroyed = false
+  ctx._contextLost = false
+
+  const [maxWidth, maxHeight] = ctx._maxDrawingBufferSize()
+  initContextState(ctx, Math.min(Math.max(canvas.width, 1), maxWidth), Math.min(Math.max(canvas.height, 1), maxHeight))
+
+  const gl = wrapContext(ctx)
+  canvas._context = gl
+  return gl
+}
+
+function initContextState (ctx, width, height) {
   ctx._extensions = {}
   ctx._programs = {}
   ctx._shaders = {}
@@ -125,12 +136,13 @@ function createContextFor (canvas, attributes, contextType) {
   ctx._checkStencil = false
   ctx._stencilState = true
 
-  if (contextType === 'webgl2') {
+  if (ctx._isWebGL2()) {
     ctx._vaos = {}
     ctx._activeVertexArrayObject = null
     ctx._queries = {}
     ctx._samplers = {}
     ctx._transformFeedbacks = {}
+    ctx._syncs = {}
   }
 
   // Initialize texture units
@@ -161,10 +173,7 @@ function createContextFor (canvas, attributes, contextType) {
   ctx._unpackAlignment = 4
   ctx._packAlignment = 4
 
-  // Allocate framebuffer, no larger than the GPU allows
-  const [maxWidth, maxHeight] = ctx._maxDrawingBufferSize()
-  const width = Math.min(Math.max(canvas.width, 1), maxWidth)
-  const height = Math.min(Math.max(canvas.height, 1), maxHeight)
+  // Allocate framebuffer
   ctx.drawingBufferWidth = width
   ctx.drawingBufferHeight = height
   ctx._allocateDrawingBuffer(width, height)
@@ -187,10 +196,6 @@ function createContextFor (canvas, attributes, contextType) {
   ctx.clearColor(0, 0, 0, 0)
   ctx.clearStencil(0)
   ctx.clear(ctx.COLOR_BUFFER_BIT | ctx.DEPTH_BUFFER_BIT | ctx.STENCIL_BUFFER_BIT)
-
-  const gl = wrapContext(ctx)
-  canvas._context = gl
-  return gl
 }
 
-module.exports = { createContextFor, enumOption }
+module.exports = { createContextFor, initContextState, enumOption }

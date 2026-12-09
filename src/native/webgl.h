@@ -130,6 +130,9 @@ struct WebGLRenderingContext : public node::ObjectWrap {
   static NAN_METHOD(New);
   static NAN_METHOD(Destroy);
 
+  bool restoreContext();
+  static NAN_METHOD(RestoreContext);
+
   static NAN_METHOD(VertexAttribDivisorANGLE);
   static NAN_METHOD(DrawArraysInstancedANGLE);
   static NAN_METHOD(DrawElementsInstancedANGLE);

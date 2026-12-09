@@ -62,6 +62,7 @@ const { getEXTTextureCompressionRGTC } = require('./extensions/ext-texture-compr
 const { getEXTTextureCompressionBPTC } = require('./extensions/ext-texture-compression-bptc')
 const { getWebGLCompressedTextureETC } = require('./extensions/webgl-compressed-texture-etc')
 const { getWebGLCompressedTextureASTC } = require('./extensions/webgl-compressed-texture-astc')
+const { getWebGLLoseContext } = require('./extensions/webgl-lose-context')
 const { getWebGLProvokingVertex } = require('./extensions/webgl-provoking-vertex')
 
 // The longest uniform and attribute locations, from the WebGL 1.0 and 2.0 specs.
@@ -160,6 +161,7 @@ const availableExtensions = {
   ext_texture_compression_bptc: getEXTTextureCompressionBPTC,
   webgl_compressed_texture_etc: getWebGLCompressedTextureETC,
   webgl_compressed_texture_astc: getWebGLCompressedTextureASTC,
+  webgl_lose_context: getWebGLLoseContext,
   webgl_provoking_vertex: getWebGLProvokingVertex
 }
 
@@ -183,7 +185,17 @@ function wrapContext (ctx) {
   const methods = isWebGL2 ? webgl1Methods.concat(webgl2OnlyMethods) : webgl1Methods
   for (const name of methods) {
     if (typeof ctx[name] === 'function') {
-      wrapper[name] = ctx[name].bind(ctx)
+      if (lostPassthrough.has(name)) {
+        wrapper[name] = ctx[name].bind(ctx)
+        continue
+      }
+      const method = ctx[name]
+      wrapper[name] = function (...args) {
+        if (ctx._contextLost) {
+          return lostResult(ctx, name, args)
+        }
+        return method.apply(ctx, args)
+      }
     }
   }
 
@@ -200,6 +212,43 @@ function wrapContext (ctx) {
 
   wrappedContexts.set(wrapper, ctx)
   return wrapper
+}
+
+const lostPassthrough = new Set(['isContextLost', 'getError'])
+const lostExtensionPassthrough = new Set(['getSupportedProfiles'])
+const jsOnlyExtensions = new Set(['webgl_lose_context', 'stackgl_destroy_context', 'stackgl_resize_drawingbuffer'])
+
+function lostResult (ctx, name, args) {
+  if (name === 'getExtension') {
+    const str = String(args[0]).toLowerCase()
+    if (str.startsWith('stackgl_') || str === 'webgl_lose_context') {
+      return ctx.getExtension(args[0])
+    }
+  }
+  if (name.startsWith('is')) { return false }
+  if (name === 'getAttribLocation' || name === 'getFragDataLocation') { return -1 }
+  if (name === 'getUniformBlockIndex') { return 0xFFFFFFFF }
+  if (name === 'getVertexAttribOffset') { return 0 }
+  if (name === 'checkFramebufferStatus') { return ctx.FRAMEBUFFER_UNSUPPORTED }
+  if (name === 'clientWaitSync') { return ctx.WAIT_FAILED }
+  if (name === 'fenceSync' || name.startsWith('get') || name.startsWith('create')) { return null }
+  return undefined
+}
+
+function guardExtension (ctx, ext) {
+  const names = new Set(Object.keys(ext))
+  const proto = Object.getPrototypeOf(ext)
+  if (proto && proto !== Object.prototype) {
+    for (const key of Object.getOwnPropertyNames(proto)) { names.add(key) }
+  }
+  for (const key of names) {
+    if (key === 'constructor' || lostExtensionPassthrough.has(key) || typeof ext[key] !== 'function') { continue }
+    const method = ext[key]
+    ext[key] = function (...args) {
+      if (ctx._contextLost) { return lostResult(ctx, key, args) }
+      return method.apply(ext, args)
+    }
+  }
 }
 
 // Returns the context a wrapper from wrapContext is bound to, or undefined for anything else.
@@ -1283,15 +1332,21 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
       return null
     }
 
-    super.getExtension(str)
+    if (!jsOnlyExtensions.has(str)) {
+      super.getExtension(str)
+    }
     const ext = availableExtensions[str](this)
+    if (ext && !jsOnlyExtensions.has(str)) {
+      guardExtension(this, ext)
+    }
     this._extensions[str] = ext
     return ext
   }
 
   getSupportedExtensions () {
-    const ret = super.getSupportedExtensions()
-    return ret.split(' ')
+    const ret = super.getSupportedExtensions().split(' ')
+    ret.push('WEBGL_lose_context')
+    return ret
   }
 
   setError (error) {
@@ -2491,6 +2546,11 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
   }
 
   getError () {
+    if (this._contextLost) {
+      const error = this._contextLostError
+      this._contextLostError = this.NO_ERROR
+      return error
+    }
     return super.getError()
   }
 
@@ -3921,11 +3981,14 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
   fenceSync (condition, flags) {
     const id = super.fenceSync(condition | 0, flags | 0)
     if (id <= 0) return null
-    return new WebGLSync(id, this)
+    const sync = new WebGLSync(id, this)
+    this._syncs[id] = sync
+    return sync
   }
 
   deleteSync (sync) {
     if (this._checkDeleteArgument(sync, WebGLSync, 'deleteSync(WebGLSync)')) {
+      delete this._syncs[sync._]
       super.deleteSync(sync._)
       sync._ = 0
     }
@@ -4453,7 +4516,7 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
   }
 
   isContextLost () {
-    return false
+    return this._contextLost
   }
 
   // ANGLE's WebGL compatibility mode takes compressed uploads with no texture bound, where WebGL sets INVALID_OPERATION.
