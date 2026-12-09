@@ -2684,14 +2684,31 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
           return new Float32Array(data.slice(0, 3))
         case this.FLOAT_VEC4:
           return new Float32Array(data.slice(0, 4))
+        case this.UNSIGNED_INT:
+          return super.getUniformuiv(program._ | 0, location._ | 0)[0]
+        case this.UNSIGNED_INT_VEC2:
+          return new Uint32Array(super.getUniformuiv(program._ | 0, location._ | 0).slice(0, 2))
+        case this.UNSIGNED_INT_VEC3:
+          return new Uint32Array(super.getUniformuiv(program._ | 0, location._ | 0).slice(0, 3))
+        case this.UNSIGNED_INT_VEC4:
+          return new Uint32Array(super.getUniformuiv(program._ | 0, location._ | 0).slice(0, 4))
+        case this.FLOAT_MAT2x3:
+        case this.FLOAT_MAT3x2:
+          return new Float32Array(data.slice(0, 6))
+        case this.FLOAT_MAT2x4:
+        case this.FLOAT_MAT4x2:
+          return new Float32Array(data.slice(0, 8))
+        case this.FLOAT_MAT3x4:
+        case this.FLOAT_MAT4x3:
+          return new Float32Array(data.slice(0, 12))
         case this.INT:
-          return data[0] | 0
+          return super.getUniformiv(program._ | 0, location._ | 0)[0]
         case this.INT_VEC2:
-          return new Int32Array(data.slice(0, 2))
+          return new Int32Array(super.getUniformiv(program._ | 0, location._ | 0).slice(0, 2))
         case this.INT_VEC3:
-          return new Int32Array(data.slice(0, 3))
+          return new Int32Array(super.getUniformiv(program._ | 0, location._ | 0).slice(0, 3))
         case this.INT_VEC4:
-          return new Int32Array(data.slice(0, 4))
+          return new Int32Array(super.getUniformiv(program._ | 0, location._ | 0).slice(0, 4))
         case this.BOOL:
           return !!data[0]
         case this.BOOL_VEC2:
@@ -2708,7 +2725,20 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
           return new Float32Array(data.slice(0, 16))
         case this.SAMPLER_2D:
         case this.SAMPLER_CUBE:
-          return data[0] | 0
+        case this.SAMPLER_3D:
+        case this.SAMPLER_2D_ARRAY:
+        case this.SAMPLER_2D_SHADOW:
+        case this.SAMPLER_2D_ARRAY_SHADOW:
+        case this.SAMPLER_CUBE_SHADOW:
+        case this.INT_SAMPLER_2D:
+        case this.INT_SAMPLER_3D:
+        case this.INT_SAMPLER_CUBE:
+        case this.INT_SAMPLER_2D_ARRAY:
+        case this.UNSIGNED_INT_SAMPLER_2D:
+        case this.UNSIGNED_INT_SAMPLER_3D:
+        case this.UNSIGNED_INT_SAMPLER_CUBE:
+        case this.UNSIGNED_INT_SAMPLER_2D_ARRAY:
+          return super.getUniformiv(program._ | 0, location._ | 0)[0]
         default:
           return null
       }
