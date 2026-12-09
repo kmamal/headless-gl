@@ -60,6 +60,8 @@ const { getWebGLCompressedTextureS3TC } = require('./extensions/webgl-compressed
 const { getWebGLCompressedTextureS3TCsRGB } = require('./extensions/webgl-compressed-texture-s3tc-srgb')
 const { getEXTTextureCompressionRGTC } = require('./extensions/ext-texture-compression-rgtc')
 const { getEXTTextureCompressionBPTC } = require('./extensions/ext-texture-compression-bptc')
+const { getWebGLCompressedTextureETC } = require('./extensions/webgl-compressed-texture-etc')
+const { getWebGLCompressedTextureASTC } = require('./extensions/webgl-compressed-texture-astc')
 const { getWebGLProvokingVertex } = require('./extensions/webgl-provoking-vertex')
 
 // The longest uniform and attribute locations, from the WebGL 1.0 and 2.0 specs.
@@ -156,6 +158,8 @@ const availableExtensions = {
   webgl_compressed_texture_s3tc_srgb: getWebGLCompressedTextureS3TCsRGB,
   ext_texture_compression_rgtc: getEXTTextureCompressionRGTC,
   ext_texture_compression_bptc: getEXTTextureCompressionBPTC,
+  webgl_compressed_texture_etc: getWebGLCompressedTextureETC,
+  webgl_compressed_texture_astc: getWebGLCompressedTextureASTC,
   webgl_provoking_vertex: getWebGLProvokingVertex
 }
 
@@ -3879,7 +3883,7 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
 
   compressedTexImage3D (target, level, internalFormat, width, height, depth, border, data, srcOffset, srcLengthOverride) {
     target |= 0
-    const args = this._getCompressedData(target, data, srcOffset, srcLengthOverride, 'compressedTexImage3D(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, ArrayBufferView)')
+    const args = this._getCompressedData(target, data, srcOffset, srcLengthOverride, 'compressedTexImage3D(GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, ArrayBufferView)', true)
     if (args) {
       super.compressedTexImage3D(target, level | 0, internalFormat | 0, width | 0, height | 0, depth | 0, border | 0, ...args)
     }
@@ -3887,7 +3891,7 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
 
   compressedTexSubImage3D (target, level, xoffset, yoffset, zoffset, width, height, depth, format, data, srcOffset, srcLengthOverride) {
     target |= 0
-    const args = this._getCompressedData(target, data, srcOffset, srcLengthOverride, 'compressedTexSubImage3D(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, ArrayBufferView)')
+    const args = this._getCompressedData(target, data, srcOffset, srcLengthOverride, 'compressedTexSubImage3D(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, ArrayBufferView)', true)
     if (args) {
       super.compressedTexSubImage3D(target, level | 0, xoffset | 0, yoffset | 0, zoffset | 0, width | 0, height | 0, depth | 0, format | 0, ...args)
     }
@@ -4446,7 +4450,14 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
 
   // ANGLE's WebGL compatibility mode takes compressed uploads with no texture bound, where WebGL sets INVALID_OPERATION.
   // Returns false after setting it if no texture is bound to the target, or for a cube map face, to TEXTURE_CUBE_MAP.
-  _checkCompressedTextureBound (target) {
+  _checkCompressedTextureBound (target, is3D) {
+    const validTarget = is3D
+      ? target === this.TEXTURE_3D || target === this.TEXTURE_2D_ARRAY
+      : target === this.TEXTURE_2D || validCubeTarget(target)
+    if (!validTarget) {
+      this.setError(this.INVALID_ENUM)
+      return false
+    }
     const texture = validCubeTarget(target) ? this._getActiveTextureUnit()._bindCube : this._getActiveTexture(target)
     if (texture === null) {
       this.setError(this.INVALID_OPERATION)
@@ -4457,12 +4468,12 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
 
   // Compressed uploads take an ArrayBufferView, with WebGL2's srcOffset and srcLengthOverride, or in WebGL2 an image size and a byte offset into the pixel unpack buffer in their place.
   // Returns the arguments to give the native method after the upload's others, or null after setting an error.
-  _getCompressedData (target, data, srcOffset, srcLengthOverride, signature) {
+  _getCompressedData (target, data, srcOffset, srcLengthOverride, signature, is3D) {
     const isOffset = this._isWebGL2() && typeof data === 'number'
     if (!isOffset && !ArrayBuffer.isView(data)) {
       throw new TypeError(signature)
     }
-    if (!this._checkCompressedTextureBound(target)) {
+    if (!this._checkCompressedTextureBound(target, is3D)) {
       return null
     }
     if (isOffset) {
