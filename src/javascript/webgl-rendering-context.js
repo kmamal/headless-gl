@@ -3242,12 +3242,12 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
       throw new TypeError('linkProgram(WebGLProgram)')
     }
     if (this._checkWrapper(program, WebGLProgram)) {
-      program._linkCount += 1
-      program._attributes = []
       const prevError = this.getError()
       super.linkProgram(program._ | 0)
       const error = this.getError()
       if (error === this.NO_ERROR) {
+        program._linkCount += 1
+        program._attributes = []
         program._linkStatus = this._fixupLink(program)
       }
       this.getError()
