@@ -18,6 +18,8 @@ class WebGLVertexArrayObjectAttribute {
     this._pointerNormal = false
     this._inputSize = 4
     this._inputStride = 0
+    this._divisor = 0
+    this._integer = false
   }
 }
 
