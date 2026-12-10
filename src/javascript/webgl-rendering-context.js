@@ -1383,12 +1383,15 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
 
     if (typeof data === 'object') {
       let u8Data = null
-      if (isTypedArray(data) || data instanceof DataView) {
+      if (ArrayBuffer.isView(data)) {
         u8Data = this._getElementBytes(data, srcOffset, length)
         if (!u8Data) {
           return
         }
-      } else if (data instanceof ArrayBuffer) {
+      } else if (data instanceof ArrayBuffer || isInstanceOfType(data, 'SharedArrayBuffer')) {
+        if (srcOffset !== undefined && this._isWebGL2()) {
+          throw new TypeError('bufferData(GLenum, ArrayBufferView, GLenum, GLuint, GLuint)')
+        }
         u8Data = new Uint8Array(data)
       } else {
         this.setError(this.INVALID_VALUE)
@@ -1461,12 +1464,15 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     }
 
     let u8Data = null
-    if (isTypedArray(data) || data instanceof DataView) {
+    if (ArrayBuffer.isView(data)) {
       u8Data = this._getElementBytes(data, srcOffset, length)
       if (!u8Data) {
         return
       }
-    } else if (data instanceof ArrayBuffer) {
+    } else if (data instanceof ArrayBuffer || isInstanceOfType(data, 'SharedArrayBuffer')) {
+      if (srcOffset !== undefined && this._isWebGL2()) {
+        throw new TypeError('bufferSubData(GLenum, GLintptr, ArrayBufferView, GLuint, GLuint)')
+      }
       u8Data = new Uint8Array(data)
     } else {
       this.setError(this.INVALID_VALUE)
