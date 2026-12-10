@@ -1994,6 +1994,11 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
       throw new TypeError('drawBuffers(sequence<GLenum>)')
     }
     buffers = Array.from(buffers, buffer => buffer | 0)
+    if (buffers.some(buffer => buffer !== this.BACK && buffer !== this.NONE &&
+      !(buffer >= this.COLOR_ATTACHMENT0 && buffer <= this.COLOR_ATTACHMENT0 + 31))) {
+      this.setError(this.INVALID_ENUM)
+      return
+    }
     // The default framebuffer takes only BACK or NONE, and a framebuffer object never takes BACK.
     if (this._activeFramebuffers.draw
       ? buffers.includes(this.BACK)
@@ -2471,10 +2476,125 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     return super.getError()
   }
 
+  _defaultFramebufferAttachment (attachment) {
+    switch (attachment) {
+      case this.BACK:
+      case this.COLOR:
+        return this.COLOR_ATTACHMENT0
+      case this.DEPTH:
+        return this.DEPTH_ATTACHMENT
+      case this.STENCIL:
+        return this.STENCIL_ATTACHMENT
+    }
+    return attachment
+  }
+
+  _getDefaultFramebufferAttachmentParameter (target, attachment, pname) {
+    if (attachment !== this.BACK &&
+      attachment !== this.DEPTH &&
+      attachment !== this.STENCIL) {
+      this.setError(this.INVALID_ENUM)
+      return null
+    }
+
+    switch (pname) {
+      case this.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME:
+      case this.FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL:
+      case this.FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE:
+      case this.FRAMEBUFFER_ATTACHMENT_TEXTURE_LAYER:
+        this.setError(this.INVALID_ENUM)
+        return null
+    }
+
+    const nativeAttachment = this._defaultFramebufferAttachment(attachment)
+    this._saveError()
+    const type = super.getFramebufferAttachmentParameter(target, nativeAttachment, this.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)
+    let result = type
+    if (pname === this.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) {
+      if (type !== this.NONE) {
+        result = this.FRAMEBUFFER_DEFAULT
+      }
+    } else if (type === this.NONE) {
+      result = null
+      this.setError(this.INVALID_OPERATION)
+    } else {
+      result = super.getFramebufferAttachmentParameter(target, nativeAttachment, pname)
+    }
+    const error = super.getError()
+    this._restoreError(error)
+    return error ? null : result
+  }
+
+  _invalidateAttachments (target, attachments, name) {
+    if (!Array.isArray(attachments)) {
+      throw new TypeError(name + '(GLenum, Array)')
+    }
+    if (target !== this.FRAMEBUFFER && target !== this.DRAW_FRAMEBUFFER && target !== this.READ_FRAMEBUFFER) {
+      this.setError(this.INVALID_ENUM)
+      return null
+    }
+    const framebuffer = this._getActiveFramebuffer(target)
+    const maxColorAttachments = super.getParameter(this.MAX_COLOR_ATTACHMENTS)
+    const list = new Array(attachments.length)
+    for (let i = 0; i < attachments.length; ++i) {
+      const attachment = attachments[i] | 0
+      if (framebuffer) {
+        if (attachment >= this.COLOR_ATTACHMENT0 && attachment <= this.COLOR_ATTACHMENT0 + 31) {
+          if (attachment - this.COLOR_ATTACHMENT0 >= maxColorAttachments) {
+            this.setError(this.INVALID_OPERATION)
+            return null
+          }
+        } else if (attachment !== this.DEPTH_ATTACHMENT &&
+          attachment !== this.STENCIL_ATTACHMENT &&
+          attachment !== this.DEPTH_STENCIL_ATTACHMENT) {
+          this.setError(this.INVALID_ENUM)
+          return null
+        }
+        list[i] = attachment
+      } else {
+        if (attachment !== this.COLOR &&
+          attachment !== this.DEPTH &&
+          attachment !== this.STENCIL) {
+          this.setError(this.INVALID_ENUM)
+          return null
+        }
+        list[i] = this._defaultFramebufferAttachment(attachment)
+      }
+    }
+    return list
+  }
+
+  invalidateFramebuffer (target, attachments) {
+    target |= 0
+    const list = this._invalidateAttachments(target, attachments, 'invalidateFramebuffer')
+    if (!list) return
+    super.invalidateFramebuffer(target, list)
+  }
+
+  invalidateSubFramebuffer (target, attachments, x, y, width, height) {
+    target |= 0
+    x |= 0
+    y |= 0
+    width |= 0
+    height |= 0
+    const list = this._invalidateAttachments(target, attachments, 'invalidateSubFramebuffer')
+    if (!list) return
+    if (width < 0 || height < 0) {
+      this.setError(this.INVALID_VALUE)
+      return
+    }
+    super.invalidateSubFramebuffer(target, list, x, y, width, height)
+  }
+
   getFramebufferAttachmentParameter (target, attachment, pname) {
     target |= 0
     attachment |= 0
     pname |= 0
+
+    if (this._isWebGL2() && target !== this.FRAMEBUFFER && target !== this.DRAW_FRAMEBUFFER && target !== this.READ_FRAMEBUFFER) {
+      this.setError(this.INVALID_ENUM)
+      return null
+    }
 
     if (!this._checkColorAttachment(attachment)) {
       return null
@@ -2483,8 +2603,42 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     // Since we emulate the default framebuffer, we can't rely on ANGLE's validation.
     const framebuffer = this._getActiveFramebuffer(target)
     if (!framebuffer) {
+      if (this._isWebGL2()) {
+        return this._getDefaultFramebufferAttachmentParameter(target, attachment, pname)
+      }
       this.setError(this.INVALID_OPERATION)
       return null
+    }
+
+    if (this._isWebGL2() && (
+      attachment === this.DEPTH_ATTACHMENT ||
+      attachment === this.STENCIL_ATTACHMENT ||
+      attachment === this.DEPTH_STENCIL_ATTACHMENT)) {
+      this._saveError()
+      let type
+      let mismatch = false
+      if (attachment === this.DEPTH_STENCIL_ATTACHMENT) {
+        type = super.getFramebufferAttachmentParameter(target, this.DEPTH_ATTACHMENT, this.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)
+        const stencilType = super.getFramebufferAttachmentParameter(target, this.STENCIL_ATTACHMENT, this.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)
+        mismatch = type !== stencilType ||
+          (type !== this.NONE && (
+            pname === this.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE ||
+            super.getFramebufferAttachmentParameter(target, this.DEPTH_ATTACHMENT, this.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) !==
+            super.getFramebufferAttachmentParameter(target, this.STENCIL_ATTACHMENT, this.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) ||
+            (framebuffer._attachments[this.DEPTH_ATTACHMENT] || {}).object !==
+            (framebuffer._attachments[this.STENCIL_ATTACHMENT] || {}).object))
+        attachment = this.DEPTH_ATTACHMENT
+      } else {
+        type = super.getFramebufferAttachmentParameter(target, attachment, this.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)
+      }
+      super.getError()
+      this._restoreError(this.NO_ERROR)
+      if (mismatch || (type === this.NONE &&
+        pname !== this.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE &&
+        pname !== this.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME)) {
+        this.setError(this.INVALID_OPERATION)
+        return null
+      }
     }
 
     this._saveError()
@@ -2550,6 +2704,49 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     return null
   }
 
+  renderbufferStorageMultisample (target, samples, internalFormat, width, height) {
+    target |= 0
+    samples |= 0
+    internalFormat |= 0
+    width |= 0
+    height |= 0
+
+    if (target !== this.RENDERBUFFER) {
+      this.setError(this.INVALID_ENUM)
+      return
+    }
+
+    const renderbuffer = this._activeRenderbuffer
+    if (!renderbuffer) {
+      this.setError(this.INVALID_OPERATION)
+      return
+    }
+
+    if (samples < 0 || width < 0 || height < 0) {
+      this.setError(this.INVALID_VALUE)
+      return
+    }
+
+    if (internalFormat === this.DEPTH_STENCIL && samples > 0) {
+      this.setError(this.INVALID_OPERATION)
+      return
+    }
+
+    const storage = internalFormat === this.DEPTH_STENCIL ? this.DEPTH24_STENCIL8 : internalFormat
+
+    this._saveError()
+    super.renderbufferStorageMultisample(target, samples, storage, width, height)
+    const error = this.getError()
+    this._restoreError(error)
+    if (error !== this.NO_ERROR) {
+      return
+    }
+
+    renderbuffer._width = width
+    renderbuffer._height = height
+    renderbuffer._format = internalFormat
+  }
+
   getRenderbufferParameter (target, pname) {
     target |= 0
     pname |= 0
@@ -2569,6 +2766,11 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
         return renderbuffer._width
       case this.RENDERBUFFER_HEIGHT:
         return renderbuffer._height
+      case this.RENDERBUFFER_SAMPLES:
+        if (this._isWebGL2()) {
+          return super.getRenderbufferParameter(target, pname)
+        }
+        break
       case this.RENDERBUFFER_SIZE:
       case this.RENDERBUFFER_RED_SIZE:
       case this.RENDERBUFFER_GREEN_SIZE:
