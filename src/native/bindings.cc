@@ -9,7 +9,13 @@
 #include "webgl.h"
 #include <cstdlib>
 
-Nan::Persistent<v8::FunctionTemplate> WEBGL_TEMPLATE;
+// Whether this thread's environment disposes its contexts when it ends, as a terminated worker never runs its exit handlers.
+static thread_local bool CLEANUP_HOOK_REGISTERED = false;
+
+static void CleanupEnvironment(void *) {
+  CLEANUP_HOOK_REGISTERED = false;
+  WebGLRenderingContext::DisposeThreadContexts(nullptr);
+}
 
 // Starts printing ANGLE's log messages to stderr, each on a line after the string it's given.
 NAN_METHOD(ShowLog) { AngleLog::Show(*Nan::Utf8String(info[0])); }
@@ -598,12 +604,15 @@ NAN_MODULE_INIT(Init) {
   JS_CONSTANT(IMPLEMENTATION_COLOR_READ_FORMAT, 0x8B9B);
 
   // Export template
-  WEBGL_TEMPLATE.Reset(webgl_template);
   Nan::Set(target, Nan::New<v8::String>("WebGLRenderingContext").ToLocalChecked(),
            Nan::GetFunction(webgl_template).ToLocalChecked());
 
   // Export helper methods for clean up and error handling
   Nan::Export(target, "cleanup", WebGLRenderingContext::DisposeAll);
+  if (!CLEANUP_HOOK_REGISTERED) {
+    CLEANUP_HOOK_REGISTERED = true;
+    node::AddEnvironmentCleanupHook(v8::Isolate::GetCurrent(), CleanupEnvironment, nullptr);
+  }
   Nan::Export(target, "setError", WebGLRenderingContext::SetError);
 
   // Export ANGLE's log, which NODE_DEBUG=gl prints
@@ -891,4 +900,4 @@ void SetWebGL2Constants(v8::Local<v8::Object> target) {
   JS_SET_GL_CONSTANT(RGBA8);
 }
 
-NODE_MODULE(webgl, Init)
+NAN_MODULE_WORKER_ENABLED(webgl, Init)
