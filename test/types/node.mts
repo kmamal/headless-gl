@@ -15,6 +15,16 @@ const depthClamp: number | undefined = gl.getExtension('EXT_depth_clamp')?.DEPTH
 // @ts-expect-error getExtension returns null for unsupported extensions, including those the DOM types don't declare.
 gl.getExtension('EXT_texture_mirror_clamp_to_edge').MIRROR_CLAMP_TO_EDGE_EXT
 
+const sdlWindow = { native: { gl: new Uint8Array(8) }, destroyed: false }
+const windowed = createGL(1, 1, { antialias: false }, { window: sdlWindow, backend: 'vulkan' })
+windowed.swap?.()
+windowed.setSwapInterval?.(0)
+// @ts-expect-error swap is only there with a window.
+windowed.swap()
+gl.getExtension('WEBGL_lose_context')?.loseContext()
+// @ts-expect-error The window is an @kmamal/sdl window.
+createGL(1, 1, {}, { window: 5 })
+
 gl.canvas.width = 2
 gl.canvas.style.width = '2px'
 const canvasHeight: number = gl.canvas.height
@@ -54,7 +64,7 @@ const notEither: WebGL2RenderingContext = createGL(1, 1, {}, { contextType })
 const onSwiftShader: WebGL2RenderingContext = createGL(1, 1, {}, { contextType: 'webgl2', backend: 'swiftshader' })
 const onMetal: WebGLRenderingContext = createGL(1, 1, {}, { backend: 'metal' })
 // @ts-expect-error backend is one of the backends' names.
-createGL(1, 1, {}, { backend: 'vulkan' })
+createGL(1, 1, {}, { backend: 'direct3d' })
 const backend: createGL.Backend = 'auto'
 const canvasOptions: CanvasOptions = { backend: 'opengl' }
 const canvasOnOpenGL: HeadlessCanvas = createCanvas(1, 1, canvasOptions)
