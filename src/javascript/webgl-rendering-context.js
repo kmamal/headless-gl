@@ -762,6 +762,7 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     return mode === this.FUNC_ADD ||
       mode === this.FUNC_SUBTRACT ||
       mode === this.FUNC_REVERSE_SUBTRACT ||
+      (this._isWebGL2() && (mode === this.MIN || mode === this.MAX)) ||
       (this._extensions.ext_blend_minmax && (
         mode === this._extensions.ext_blend_minmax.MIN_EXT ||
         mode === this._extensions.ext_blend_minmax.MAX_EXT))
@@ -2929,6 +2930,7 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
 
     if (!(
       target === this.GENERATE_MIPMAP_HINT ||
+      (this._isWebGL2() && target === this.FRAGMENT_SHADER_DERIVATIVE_HINT) ||
       (
         this._extensions.oes_standard_derivatives && target === this._extensions.oes_standard_derivatives.FRAGMENT_SHADER_DERIVATIVE_HINT_OES
       )
