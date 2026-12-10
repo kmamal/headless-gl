@@ -1727,7 +1727,11 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
         super.bindBuffer(this.ARRAY_BUFFER, 0)
         detached = true
       }
-      super.vertexAttribPointer(i, attrib._inputSize, attrib._pointerType, attrib._pointerNormal, attrib._inputStride, 0)
+      if (attrib._integer) {
+        super.vertexAttribIPointer(i, attrib._inputSize, attrib._pointerType, attrib._inputStride, 0)
+      } else {
+        super.vertexAttribPointer(i, attrib._inputSize, attrib._pointerType, attrib._pointerNormal, attrib._inputStride, 0)
+      }
     }
     if (detached) {
       const bound = this._vertexGlobalState._arrayBufferBinding
@@ -2893,6 +2897,10 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
         return attrib._pointerType
       case this.VERTEX_ATTRIB_ARRAY_NORMALIZED:
         return attrib._pointerNormal
+      case this.VERTEX_ATTRIB_ARRAY_DIVISOR:
+        return attrib._divisor
+      case this.VERTEX_ATTRIB_ARRAY_INTEGER:
+        return attrib._integer
       case this.CURRENT_VERTEX_ATTRIB:
         return vertexAttribValue.slice()
       default:
@@ -4051,17 +4059,28 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
       return
     }
 
-    if (this._vertexGlobalState._arrayBufferBinding === null) {
+    const isWebGL2 = this._isWebGL2()
+    if (this._vertexGlobalState._arrayBufferBinding === null && !(isWebGL2 && offset === 0)) {
       this.setError(this.INVALID_OPERATION)
       return
     }
 
     // fixed, int and unsigned int aren't allowed in WebGL
-    const byteSize = typeSize(type)
+    const packed = isWebGL2 && (type === this.INT_2_10_10_10_REV || type === this.UNSIGNED_INT_2_10_10_10_REV)
+    let byteSize = typeSize(type)
+    if (isWebGL2 && type === this.HALF_FLOAT) {
+      byteSize = 2
+    } else if (packed) {
+      byteSize = 4
+    }
     if (byteSize === 0 ||
-      type === this.INT ||
-      type === this.UNSIGNED_INT) {
+      (!isWebGL2 && (type === this.INT || type === this.UNSIGNED_INT))) {
       this.setError(this.INVALID_ENUM)
+      return
+    }
+
+    if (packed && size !== 4) {
+      this.setError(this.INVALID_OPERATION)
       return
     }
 
@@ -4077,6 +4096,8 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
       return
     }
 
+    const pointerSize = packed ? 4 : size * byteSize
+
     // Call vertex attrib pointer
     super.vertexAttribPointer(index, size, type, normalized, stride, offset)
 
@@ -4084,14 +4105,80 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     this._vertexObjectState.setVertexAttribPointer(
       /* buffer */ this._vertexGlobalState._arrayBufferBinding,
       /* index */ index,
-      /* pointerSize */ size * byteSize,
+      /* pointerSize */ pointerSize,
       /* pointerOffset */ offset,
-      /* pointerStride */ stride || (size * byteSize),
+      /* pointerStride */ stride || pointerSize,
       /* pointerType */ type,
       /* pointerNormal */ normalized,
       /* inputStride */ stride,
       /* inputSize */ size
     )
+    this._vertexObjectState._attribs[index]._integer = false
+  }
+
+  vertexAttribIPointer (index, size, type, stride, offset) {
+    if (stride < 0 || offset < 0) {
+      this.setError(this.INVALID_VALUE)
+      return
+    }
+
+    index |= 0
+    size |= 0
+    type |= 0
+    stride |= 0
+    offset |= 0
+
+    if (stride < 0 ||
+      offset < 0 ||
+      index < 0 || index >= this._vertexObjectState._attribs.length ||
+      !(size === 1 || size === 2 || size === 3 || size === 4)) {
+      this.setError(this.INVALID_VALUE)
+      return
+    }
+
+    if (this._vertexGlobalState._arrayBufferBinding === null && offset !== 0) {
+      this.setError(this.INVALID_OPERATION)
+      return
+    }
+
+    const byteSize = typeSize(type)
+    if (byteSize === 0 || type === this.FLOAT) {
+      this.setError(this.INVALID_ENUM)
+      return
+    }
+
+    if (stride > 255) {
+      this.setError(this.INVALID_VALUE)
+      return
+    }
+
+    if ((stride % byteSize) !== 0 ||
+      (offset % byteSize) !== 0) {
+      this.setError(this.INVALID_OPERATION)
+      return
+    }
+
+    super.vertexAttribIPointer(index, size, type, stride, offset)
+
+    this._vertexObjectState.setVertexAttribPointer(
+      this._vertexGlobalState._arrayBufferBinding,
+      index,
+      size * byteSize,
+      offset,
+      stride || (size * byteSize),
+      type,
+      false,
+      stride,
+      size)
+    this._vertexObjectState._attribs[index]._integer = true
+  }
+
+  vertexAttribDivisor (index, divisor) {
+    index |= 0
+    divisor >>>= 0
+    if (!this._checkVertexIndex(index)) return
+    super.vertexAttribDivisor(index, divisor)
+    this._vertexObjectState._attribs[index]._divisor = divisor
   }
 
   viewport (x, y, width, height) {
