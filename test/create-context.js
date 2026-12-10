@@ -109,7 +109,7 @@ tape('create context: getContextAttributes reports the standard attributes', fun
     alpha: true,
     depth: true,
     stencil: false,
-    antialias: false,
+    antialias: true,
     premultipliedAlpha: true,
     preserveDrawingBuffer: false,
     powerPreference: 'default',

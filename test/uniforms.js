@@ -1,6 +1,9 @@
 const createContext = require('../index')
 
-const BLOCKLIST = []
+const BLOCKLIST = [
+  // This expects each point to color whole pixels, and an antialiased drawing buffer, which is what the test's context gets, blends the points' edges.
+  'uniforms_out-of-bounds-uniform-array-access'
+]
 
 // uniform-default-values samples a cube map with the zero direction vec3(0, 0, 0), which picks no face, and OpenGL ES leaves the result unspecified. GPUs return one of its texels, but Apple's software OpenGL renderer doesn't in the vertex shader. It's what ANGLE's OpenGL backend gets on GitHub's macOS runners, whose virtual GPU only does Metal.
 // The conformance tests create their contexts as this does, so this one tells which renderer they get.

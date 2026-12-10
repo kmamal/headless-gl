@@ -3,6 +3,9 @@ class WebGLDrawingBufferWrapper {
     this._framebuffer = framebuffer
     this._color = color
     this._depthStencil = depthStencil
+    this._samples = 0
+    this._multisampleColor = 0
+    this._resolveFramebuffer = 0
   }
 }
 
