@@ -31,7 +31,6 @@
     "@napi-rs/canvas": "1.2.1",
     "detect-libc": "2.1.2",
     "modern-tar": "0.8.7",
-    "nan": "2.30.0",
     "node-gyp": "13.2.0",
     "tape": "5.11.0",
     "typescript": "6.0.3"
