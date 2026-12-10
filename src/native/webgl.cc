@@ -190,8 +190,10 @@ static void MaybeEndRenderDocCapture() {
 #endif
 
 std::map<std::string, EGLDisplay> WebGLRenderingContext::DISPLAYS;
-WebGLRenderingContext *WebGLRenderingContext::ACTIVE = NULL;
-WebGLRenderingContext *WebGLRenderingContext::CONTEXT_LIST_HEAD = NULL;
+thread_local WebGLRenderingContext *WebGLRenderingContext::ACTIVE = NULL;
+thread_local WebGLRenderingContext *WebGLRenderingContext::CONTEXT_LIST_HEAD = NULL;
+std::mutex WebGLRenderingContext::DISPLAY_MUTEX;
+std::map<EGLDisplay, std::map<std::thread::id, int>> WebGLRenderingContext::DISPLAY_THREADS;
 
 #define GL_METHOD(method_name) NAN_METHOD(WebGLRenderingContext::method_name)
 
@@ -235,6 +237,8 @@ static bool GetBackendDisplayAttributes(const std::string &backend,
     attributes = {EGL_PLATFORM_ANGLE_TYPE_ANGLE, EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE};
   } else if (backend == "d3d11") {
     attributes = {EGL_PLATFORM_ANGLE_TYPE_ANGLE, EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE};
+  } else if (backend == "vulkan") {
+    attributes = {EGL_PLATFORM_ANGLE_TYPE_ANGLE, EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE};
   } else if (backend == "opengles") {
     // ANGLE's OpenGL ES backend on the system's EGL, on Mesa's surfaceless platform, so it needs no window system. Mesa renders on a GPU it drives when the process can open its render node, and otherwise on the CPU with llvmpipe.
     attributes = {EGL_PLATFORM_ANGLE_TYPE_ANGLE,
@@ -256,6 +260,29 @@ static bool GetBackendDisplayAttributes(const std::string &backend,
   }
   attributes.push_back(EGL_NONE);
   return true;
+}
+
+// Whether contexts on the display can be current on several threads at once. ANGLE's OpenGL backends run every context on one native context, which can only be current on one thread at a time.
+static bool DisplaySupportsThreads(EGLDisplay display) {
+  if (!eglQueryDisplayAttribEXT || !eglQueryDeviceStringEXT) {
+    return false;
+  }
+  EGLAttrib device = 0;
+  if (!eglQueryDisplayAttribEXT(display, EGL_DEVICE_EXT, &device) || !device) {
+    return false;
+  }
+  const char *extensions =
+      eglQueryDeviceStringEXT(reinterpret_cast<EGLDeviceEXT>(device), EGL_EXTENSIONS);
+  if (!extensions) {
+    return false;
+  }
+  for (const char *extension :
+       {"EGL_ANGLE_device_vulkan", "EGL_ANGLE_device_d3d11", "EGL_ANGLE_device_metal"}) {
+    if (strstr(extensions, extension)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 static std::string EGLErrorString() {
@@ -303,6 +330,15 @@ static EGLDisplay GetDisplay(const std::string &backend, void *nativeDisplay,
     errorMessage = "Error retrieving " + displayName + " (" + EGLErrorString() + ").";
     return EGL_NO_DISPLAY;
   }
+  // ANGLE doesn't tell the vulkan and swiftshader backends' displays apart, so the second one would render on the first one's device.
+  for (const auto &entry : WebGLRenderingContext::DISPLAYS) {
+    if (entry.second == display) {
+      errorMessage = "The " + backend + " backend can't be used in the same process as the " +
+                     (entry.first.rfind("wayland:", 0) == 0 ? "vulkan" : entry.first) +
+                     " backend.";
+      return EGL_NO_DISPLAY;
+    }
+  }
   if (!eglInitialize(display, NULL, NULL)) {
     errorMessage = "Error initializing " + displayName + " (" + EGLErrorString() + ").";
     return EGL_NO_DISPLAY;
@@ -317,7 +353,8 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
     : display(EGL_NO_DISPLAY), state(GLCONTEXT_STATE_INIT), unpack_flip_y(false),
       unpack_premultiply_alpha(false), unpack_colorspace_conversion(0x9244), unpack_alignment(4),
       isWebGL2(createWebGL2Context), hasWindow(windowHandle != nullptr), framebufferBlitNV(false),
-      swapError(EGL_SUCCESS), webGLToANGLEExtensions(&CaseInsensitiveCompare),
+      swapError(EGL_SUCCESS), ownerThread(std::this_thread::get_id()), holdsDisplay(false),
+      threadConflict(false), webGLToANGLEExtensions(&CaseInsensitiveCompare),
       webGLToOptionalANGLEExtensions(&CaseInsensitiveCompare), next(NULL), prev(NULL) {
 
   // Uncomment on Windows to attach debugger
@@ -337,6 +374,7 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
   }
 #endif
 
+  std::unique_lock<std::mutex> displayLock(DISPLAY_MUTEX);
   if (!eglGetProcAddress) {
     // The EGL and GLES function pointers loaded through these libraries are globals shared by every context, so the libraries are never closed, not even at exit.
     static SharedLibrary &glesLibrary = *new SharedLibrary();
@@ -383,6 +421,20 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
   display = GetDisplay(backend, nativeDisplay, errorMessage);
   if (display == EGL_NO_DISPLAY) {
     state = GLCONTEXT_STATE_ERROR;
+    return;
+  }
+  std::map<std::thread::id, int> &displayThreads = DISPLAY_THREADS[display];
+  displayThreads[ownerThread]++;
+  holdsDisplay = true;
+  bool otherThreads = displayThreads.size() > 1;
+  displayLock.unlock();
+  if (otherThreads && !DisplaySupportsThreads(display)) {
+    threadConflict = true;
+    errorMessage = "Another thread has WebGL contexts on this backend, which can only be used "
+                   "from one thread at a time. The swiftshader and vulkan backends work on "
+                   "several threads.";
+    state = GLCONTEXT_STATE_ERROR;
+    releaseDisplay();
     return;
   }
 
@@ -485,7 +537,9 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
   registerContext();
   ACTIVE = this;
 
-  LoadGLES(eglGetProcAddress);
+  // The GLES function pointers are globals that every thread's contexts share.
+  static std::once_flag glesLoaded;
+  std::call_once(glesLoaded, []() { LoadGLES(eglGetProcAddress); });
 
   // Enable the debug callback to debug GL errors.
   // EnableDebugCallback(nullptr);
@@ -645,6 +699,7 @@ void WebGLRenderingContext::dispose() {
 
   if (!setActive()) {
     state = GLCONTEXT_STATE_ERROR;
+    releaseDisplay();
     return;
   }
 
@@ -691,6 +746,22 @@ void WebGLRenderingContext::dispose() {
   // Destroy surface and context
   eglDestroySurface(display, surface);
   eglDestroyContext(display, context);
+  releaseDisplay();
+}
+
+void WebGLRenderingContext::releaseDisplay() {
+  if (!holdsDisplay) {
+    return;
+  }
+  holdsDisplay = false;
+  std::lock_guard<std::mutex> guard(DISPLAY_MUTEX);
+  auto threads = DISPLAY_THREADS.find(display);
+  if (--threads->second[ownerThread] == 0) {
+    threads->second.erase(ownerThread);
+  }
+  if (threads->second.empty()) {
+    DISPLAY_THREADS.erase(threads);
+  }
 }
 
 WebGLRenderingContext::~WebGLRenderingContext() { dispose(); }
@@ -700,17 +771,25 @@ GL_METHOD(SetError) {
   inst->setError((GLenum)(Nan::To<int32_t>(info[0]).ToChecked()));
 }
 
-GL_METHOD(DisposeAll) {
-  Nan::HandleScope();
-
+void WebGLRenderingContext::DisposeThreadContexts(void *) {
   while (CONTEXT_LIST_HEAD) {
     CONTEXT_LIST_HEAD->dispose();
   }
 
-  for (const auto &entry : WebGLRenderingContext::DISPLAYS) {
-    eglTerminate(entry.second);
+  std::lock_guard<std::mutex> guard(DISPLAY_MUTEX);
+  for (auto entry = DISPLAYS.begin(); entry != DISPLAYS.end();) {
+    if (DISPLAY_THREADS.count(entry->second) == 0) {
+      eglTerminate(entry->second);
+      entry = DISPLAYS.erase(entry);
+    } else {
+      ++entry;
+    }
   }
-  WebGLRenderingContext::DISPLAYS.clear();
+}
+
+GL_METHOD(DisposeAll) {
+  Nan::HandleScope();
+  DisposeThreadContexts(nullptr);
 }
 
 GL_METHOD(New) {

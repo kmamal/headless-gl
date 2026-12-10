@@ -125,8 +125,8 @@ tape('browser: the backend option is checked and otherwise ignored', function (t
     contextIds.push(type)
     return fakeGL(type, options, canvas)
   }, function () {
-    t.throws(() => createContext(10, 20, {}, { backend: 'vulkan' }), TypeError, 'a value that isn\'t a backend throws a TypeError from createGL')
-    t.throws(() => createContext.createCanvas(10, 20, { backend: 'vulkan' }), TypeError, 'and from createCanvas')
+    t.throws(() => createContext(10, 20, {}, { backend: 'webgpu' }), TypeError, 'a value that isn\'t a backend throws a TypeError from createGL')
+    t.throws(() => createContext.createCanvas(10, 20, { backend: 'webgpu' }), TypeError, 'and from createCanvas')
     t.deepEqual(contextIds, [], 'without calling getContext')
     t.equal(createContext(10, 20, {}, { backend: 'swiftshader' }).type, 'webgl', 'a backend creates the browser\'s own context')
     t.ok(createContext.createCanvas(10, 20, { backend: 'metal' }), 'and createCanvas takes one too')
