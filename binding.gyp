@@ -33,7 +33,6 @@
           'src/native/angle-loader/gles_loader.cc'
       ],
       'include_dirs': [
-        "<!(node -e \"require('nan')\")",
         '<(module_root_dir)/deps/include',
         "src/native/angle-includes"
       ],
