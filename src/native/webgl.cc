@@ -307,21 +307,33 @@ static EGLDisplay GetDisplay(const std::string &backend, void *nativeDisplay,
     return found->second;
   }
 
+  // WebGL clamps point sizes to the supported range, so a point smaller than a pixel is drawn as one. With multisampling a GPU would otherwise drop it.
+  static const char *enabledFeatures[] = {"clampPointSize", nullptr};
   EGLDisplay display;
   if (nativeDisplay) {
-    EGLAttrib attributes[] = {EGL_PLATFORM_ANGLE_TYPE_ANGLE, EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE,
+    EGLAttrib attributes[] = {EGL_PLATFORM_ANGLE_TYPE_ANGLE,
+                              EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE,
+                              EGL_FEATURE_OVERRIDES_ENABLED_ANGLE,
+                              reinterpret_cast<EGLAttrib>(enabledFeatures),
                               EGL_NONE};
     display = eglGetPlatformDisplay(EGL_PLATFORM_WAYLAND_EXT, nativeDisplay, attributes);
   } else if (backend.empty()) {
-    display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    EGLAttrib attributes[] = {EGL_FEATURE_OVERRIDES_ENABLED_ANGLE,
+                              reinterpret_cast<EGLAttrib>(enabledFeatures), EGL_NONE};
+    display = eglGetPlatformDisplay(EGL_PLATFORM_ANGLE_ANGLE,
+                                    reinterpret_cast<void *>(EGL_DEFAULT_DISPLAY), attributes);
   } else {
     std::vector<EGLint> attributes;
     if (!GetBackendDisplayAttributes(backend, attributes)) {
       errorMessage = "Unknown backend " + backend + ".";
       return EGL_NO_DISPLAY;
     }
+    std::vector<EGLAttrib> displayAttributes(attributes.begin(), attributes.end() - 1);
+    displayAttributes.push_back(EGL_FEATURE_OVERRIDES_ENABLED_ANGLE);
+    displayAttributes.push_back(reinterpret_cast<EGLAttrib>(enabledFeatures));
+    displayAttributes.push_back(EGL_NONE);
     // The null native display is the default one, as EGL_DEFAULT_DISPLAY is for eglGetDisplay.
-    display = eglGetPlatformDisplayEXT(EGL_PLATFORM_ANGLE_ANGLE, nullptr, attributes.data());
+    display = eglGetPlatformDisplay(EGL_PLATFORM_ANGLE_ANGLE, nullptr, displayAttributes.data());
   }
   std::string displayName = nativeDisplay    ? "the Wayland display"
                             : backend.empty() ? "the EGL default display"
@@ -353,6 +365,7 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
     : display(EGL_NO_DISPLAY), state(GLCONTEXT_STATE_INIT), unpack_flip_y(false),
       unpack_premultiply_alpha(false), unpack_colorspace_conversion(0x9244), unpack_alignment(4),
       isWebGL2(createWebGL2Context), hasWindow(windowHandle != nullptr), framebufferBlitNV(false),
+      msFramebuffer(0), resolveFramebuffer(0), msWidth(0), msHeight(0),
       swapError(EGL_SUCCESS), ownerThread(std::this_thread::get_id()), holdsDisplay(false),
       threadConflict(false), webGLToANGLEExtensions(&CaseInsensitiveCompare),
       webGLToOptionalANGLEExtensions(&CaseInsensitiveCompare), next(NULL), prev(NULL) {
@@ -838,6 +851,8 @@ bool WebGLRenderingContext::restoreContext() {
   if (state != GLCONTEXT_STATE_OK) {
     return false;
   }
+  msFramebuffer = 0;
+  resolveFramebuffer = 0;
 
   EGLint contextAttribs[] = {EGL_CONTEXT_CLIENT_VERSION,
                              isWebGL2 ? 3 : 2,
@@ -896,6 +911,143 @@ void WebGLRenderingContext::requestPresentExtensions() {
   framebufferBlitNV = enabledExtensions.count("GL_NV_framebuffer_blit") != 0;
 }
 
+// The extensions behind WebGL1's antialiasing and presenting add the read and draw framebuffer targets, which WebGL1 doesn't have.
+// Returns true after setting INVALID_ENUM for one of them on WebGL1.
+bool WebGLRenderingContext::rejectWebGL2FramebufferTarget(GLenum target) {
+  if (isWebGL2 || (target != GL_READ_FRAMEBUFFER && target != GL_DRAW_FRAMEBUFFER)) {
+    return false;
+  }
+  setError(GL_INVALID_ENUM);
+  return true;
+}
+
+// Copies the colors of a region of the read framebuffer to the same region of the draw framebuffer.
+void WebGLRenderingContext::blitColor(GLint x0, GLint y0, GLint x1, GLint y1) {
+  if (isWebGL2) {
+    glBlitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  } else if (framebufferBlitNV) {
+    glBlitFramebufferNV(x0, y0, x1, y1, x0, y0, x1, y1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  } else {
+    glBlitFramebufferANGLE(x0, y0, x1, y1, x0, y0, x1, y1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  }
+}
+
+// Returns how many samples per pixel an antialiased drawing buffer gets, or 0 if the context can't make one.
+// WebGL1 needs multisampled renderbuffers and the blit that resolves them, which OpenGL ES 2 only has as extensions.
+GLint WebGLRenderingContext::drawingBufferSamples() {
+  if (!isWebGL2) {
+    for (const char *extension :
+         {"GL_ANGLE_framebuffer_blit", "GL_ANGLE_framebuffer_multisample", "GL_OES_rgb8_rgba8"}) {
+      if (enabledExtensions.count(extension) == 0 && requestableExtensions.count(extension) != 0) {
+        glRequestExtensionANGLE(extension);
+      }
+    }
+    enabledExtensions = GetStringSetFromCString((const char *)glGetString(GL_EXTENSIONS));
+    if (enabledExtensions.count("GL_ANGLE_framebuffer_blit") == 0 ||
+        enabledExtensions.count("GL_ANGLE_framebuffer_multisample") == 0 ||
+        enabledExtensions.count("GL_OES_rgb8_rgba8") == 0) {
+      return 0;
+    }
+  }
+  GLint maxSamples = 0;
+  glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
+  return std::min(maxSamples, 4);
+}
+
+// Resolves a region of the antialiased drawing buffer into the framebuffer it's read from. It leaves both bound, as the read and draw framebuffers.
+void WebGLRenderingContext::resolveDrawingBuffer(GLint x0, GLint y0, GLint x1, GLint y1) {
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, msFramebuffer);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolveFramebuffer);
+  GLint readBuffer = GL_COLOR_ATTACHMENT0;
+  if (isWebGL2) {
+    glGetIntegerv(GL_READ_BUFFER, &readBuffer);
+    if (readBuffer != GL_COLOR_ATTACHMENT0) {
+      glReadBuffer(GL_COLOR_ATTACHMENT0);
+    }
+  }
+  if (isWebGL2) {
+    glBlitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  } else {
+    glBlitFramebufferANGLE(x0, y0, x1, y1, x0, y0, x1, y1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  }
+  if (readBuffer != GL_COLOR_ATTACHMENT0) {
+    glReadBuffer(readBuffer);
+  }
+}
+
+// Pixels can't be read from a multisampled framebuffer. When the antialiased drawing buffer is the read framebuffer, this resolves the region that is about to be read and binds the resolved framebuffer to read from, until endDrawingBufferRead.
+// Returns whether it did. The rest of the context's state stays as it is.
+bool WebGLRenderingContext::beginDrawingBufferRead(int64_t x0, int64_t y0, int64_t x1,
+                                                   int64_t y1) {
+  if (msFramebuffer == 0) {
+    return false;
+  }
+  GLint readFramebuffer = 0;
+  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer);
+  if ((GLuint)readFramebuffer != msFramebuffer) {
+    return false;
+  }
+  if (isWebGL2) {
+    GLint readBuffer = GL_COLOR_ATTACHMENT0;
+    glGetIntegerv(GL_READ_BUFFER, &readBuffer);
+    if (readBuffer == GL_NONE) {
+      return false;
+    }
+    x0 = std::max<int64_t>(x0, 0);
+    y0 = std::max<int64_t>(y0, 0);
+    x1 = std::min<int64_t>(x1, msWidth);
+    y1 = std::min<int64_t>(y1, msHeight);
+  } else {
+    // OpenGL ES 2's blit only resolves whole framebuffers.
+    x0 = 0;
+    y0 = 0;
+    x1 = msWidth;
+    y1 = msHeight;
+  }
+
+  if (x0 < x1 && y0 < y1) {
+    GLint drawFramebuffer = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
+    GLboolean scissorTest = glIsEnabled(GL_SCISSOR_TEST);
+    if (scissorTest) {
+      glDisable(GL_SCISSOR_TEST);
+    }
+    GLboolean rasterizerDiscard = isWebGL2 && glIsEnabled(GL_RASTERIZER_DISCARD);
+    if (rasterizerDiscard) {
+      glDisable(GL_RASTERIZER_DISCARD);
+    }
+    resolveDrawingBuffer((GLint)x0, (GLint)y0, (GLint)x1, (GLint)y1);
+    if (rasterizerDiscard) {
+      glEnable(GL_RASTERIZER_DISCARD);
+    }
+    if (scissorTest) {
+      glEnable(GL_SCISSOR_TEST);
+    }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer);
+  }
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, resolveFramebuffer);
+  return true;
+}
+
+void WebGLRenderingContext::endDrawingBufferRead() {
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, msFramebuffer);
+}
+
+GL_METHOD(DrawingBufferSamples) {
+  GL_BOILERPLATE;
+
+  info.GetReturnValue().Set(Nan::New<v8::Integer>(inst->drawingBufferSamples()));
+}
+
+GL_METHOD(SetDrawingBufferResolve) {
+  GL_BOILERPLATE;
+
+  inst->msFramebuffer = Nan::To<uint32_t>(info[0]).ToChecked();
+  inst->resolveFramebuffer = Nan::To<uint32_t>(info[1]).ToChecked();
+  inst->msWidth = Nan::To<int32_t>(info[2]).ToChecked();
+  inst->msHeight = Nan::To<int32_t>(info[3]).ToChecked();
+}
+
 // Copies the framebuffer that holds the drawing buffer to the window and shows it, then clears the drawing buffer if clear is set. The context's state and its GL errors stay as they are.
 // Returns false and sets swapError when it fails, with EGL_SUCCESS when the copy is what failed.
 bool WebGLRenderingContext::swap(GLuint framebuffer, GLint width, GLint height, bool clear) {
@@ -913,23 +1065,26 @@ bool WebGLRenderingContext::swap(GLuint framebuffer, GLint width, GLint height, 
     glDisable(GL_SCISSOR_TEST);
   }
 
-  glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
-  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-  GLint readBuffer = GL_COLOR_ATTACHMENT0;
-  if (isWebGL2) {
-    glGetIntegerv(GL_READ_BUFFER, &readBuffer);
-    if (readBuffer != GL_COLOR_ATTACHMENT0) {
-      glReadBuffer(GL_COLOR_ATTACHMENT0);
+  if (msFramebuffer != 0 && framebuffer == msFramebuffer) {
+    // An antialiased drawing buffer is resolved first, as the window's format can differ from its own.
+    resolveDrawingBuffer(0, 0, width, height);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, resolveFramebuffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    blitColor(0, 0, width, height);
+  } else {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    GLint readBuffer = GL_COLOR_ATTACHMENT0;
+    if (isWebGL2) {
+      glGetIntegerv(GL_READ_BUFFER, &readBuffer);
+      if (readBuffer != GL_COLOR_ATTACHMENT0) {
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+      }
     }
-    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    blitColor(0, 0, width, height);
     if (readBuffer != GL_COLOR_ATTACHMENT0) {
       glReadBuffer(readBuffer);
     }
-  } else if (framebufferBlitNV) {
-    glBlitFramebufferNV(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-  } else {
-    glBlitFramebufferANGLE(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT,
-                           GL_NEAREST);
   }
   bool presented = glGetError() == GL_NO_ERROR;
 
@@ -1955,6 +2110,9 @@ GL_METHOD(BindFramebuffer) {
 
   GLint target = (GLint)Nan::To<int32_t>(info[0]).ToChecked();
   GLint buffer = (GLint)(Nan::To<int32_t>(info[1]).ToChecked());
+  if (inst->rejectWebGL2FramebufferTarget(target)) {
+    return;
+  }
 
   glBindFramebuffer(target, buffer);
 }
@@ -1963,6 +2121,9 @@ GL_METHOD(FramebufferTexture2D) {
   GL_BOILERPLATE;
 
   GLenum target = Nan::To<int32_t>(info[0]).ToChecked();
+  if (inst->rejectWebGL2FramebufferTarget(target)) {
+    return;
+  }
   GLenum attachment = Nan::To<int32_t>(info[1]).ToChecked();
   GLint textarget = Nan::To<int32_t>(info[2]).ToChecked();
   GLint texture = Nan::To<int32_t>(info[3]).ToChecked();
@@ -2165,7 +2326,11 @@ GL_METHOD(CopyTexImage2D) {
   GLsizei height = Nan::To<int32_t>(info[6]).ToChecked();
   GLint border = Nan::To<int32_t>(info[7]).ToChecked();
 
+  bool resolved = inst->beginDrawingBufferRead(x, y, (int64_t)x + width, (int64_t)y + height);
   glCopyTexImage2D(target, level, internalformat, x, y, width, height, border);
+  if (resolved) {
+    inst->endDrawingBufferRead();
+  }
 }
 
 GL_METHOD(CopyTexSubImage2D) {
@@ -2180,7 +2345,11 @@ GL_METHOD(CopyTexSubImage2D) {
   GLsizei width = Nan::To<int32_t>(info[6]).ToChecked();
   GLsizei height = Nan::To<int32_t>(info[7]).ToChecked();
 
+  bool resolved = inst->beginDrawingBufferRead(x, y, (int64_t)x + width, (int64_t)y + height);
   glCopyTexSubImage2D(target, level, xoffset, yoffset, x, y, width, height);
+  if (resolved) {
+    inst->endDrawingBufferRead();
+  }
 }
 
 GL_METHOD(CullFace) {
@@ -2423,6 +2592,9 @@ GL_METHOD(FramebufferRenderbuffer) {
   GL_BOILERPLATE;
 
   GLenum target = Nan::To<int32_t>(info[0]).ToChecked();
+  if (inst->rejectWebGL2FramebufferTarget(target)) {
+    return;
+  }
   GLenum attachment = Nan::To<int32_t>(info[1]).ToChecked();
   GLenum renderbuffertarget = Nan::To<int32_t>(info[2]).ToChecked();
   GLuint renderbuffer = Nan::To<uint32_t>(info[3]).ToChecked();
@@ -2498,6 +2670,10 @@ GL_METHOD(RenderbufferStorage) {
     internalformat = GL_DEPTH24_STENCIL8_OES;
   } else if (internalformat == GL_DEPTH_COMPONENT32_OES) {
     internalformat = inst->preferredDepth;
+  } else if (!inst->isWebGL2 && (internalformat == GL_RGB8 || internalformat == GL_RGBA8)) {
+    // WebGL1 has no sized color formats, which the antialiased drawing buffer's extension adds.
+    inst->setError(GL_INVALID_ENUM);
+    return;
   }
 
   glRenderbufferStorage(target, internalformat, width, height);
@@ -2539,13 +2715,21 @@ GL_METHOD(ReadPixels) {
       return;
     }
     GLintptr offset = Nan::To<int64_t>(info[6]).ToChecked();
+    bool resolved = inst->beginDrawingBufferRead(x, y, (int64_t)x + width, (int64_t)y + height);
     glReadPixels(x, y, width, height, format, type, reinterpret_cast<void *>(offset));
+    if (resolved) {
+      inst->endDrawingBufferRead();
+    }
     return;
   }
 
   Nan::TypedArrayContents<char> pixels(info[6]);
+  bool resolved = inst->beginDrawingBufferRead(x, y, (int64_t)x + width, (int64_t)y + height);
   glReadPixelsRobustANGLE(x, y, width, height, format, type, pixels.length(), nullptr, nullptr,
                           nullptr, *pixels);
+  if (resolved) {
+    inst->endDrawingBufferRead();
+  }
 }
 
 GL_METHOD(GetTexParameter) {
@@ -2664,6 +2848,13 @@ void ReturnParamValueOrNull(Nan::NAN_METHOD_ARGS_TYPE info, v8::Local<T> value,
 GL_METHOD(GetParameter) {
   GL_BOILERPLATE;
   GLenum name = Nan::To<int32_t>(info[0]).ToChecked();
+
+  // The extensions behind WebGL1's antialiasing and presenting add parameters that WebGL1 doesn't have.
+  if (!inst->isWebGL2 && (name == GL_READ_FRAMEBUFFER_BINDING || name == GL_MAX_SAMPLES)) {
+    inst->setError(GL_INVALID_ENUM);
+    info.GetReturnValue().SetNull();
+    return;
+  }
 
   GLsizei bytesWritten = 0;
 
@@ -2840,6 +3031,10 @@ GL_METHOD(GetFramebufferAttachmentParameter) {
   GL_BOILERPLATE;
 
   GLenum target = Nan::To<int32_t>(info[0]).ToChecked();
+  if (inst->rejectWebGL2FramebufferTarget(target)) {
+    info.GetReturnValue().SetNull();
+    return;
+  }
   GLenum attachment = Nan::To<int32_t>(info[1]).ToChecked();
   GLenum pname = Nan::To<int32_t>(info[2]).ToChecked();
 
@@ -3053,6 +3248,10 @@ GL_METHOD(CheckFramebufferStatus) {
   GL_BOILERPLATE;
 
   GLenum target = Nan::To<int32_t>(info[0]).ToChecked();
+  if (inst->rejectWebGL2FramebufferTarget(target)) {
+    info.GetReturnValue().Set(Nan::New<v8::Integer>(0));
+    return;
+  }
 
   info.GetReturnValue().Set(
       Nan::New<v8::Integer>(static_cast<int>(glCheckFramebufferStatus(target))));
@@ -3240,7 +3439,18 @@ GL_METHOD(BlitFramebuffer) {
   GLint dstY1 = Nan::To<int32_t>(info[7]).ToChecked();
   GLbitfield mask = Nan::To<uint32_t>(info[8]).ToChecked();
   GLenum filter = Nan::To<int32_t>(info[9]).ToChecked();
+  // Only the colors of the antialiased drawing buffer are resolved. A linear filter also samples the pixels around the source region.
+  bool resolved = false;
+  if (mask == GL_COLOR_BUFFER_BIT) {
+    int64_t margin = filter == GL_LINEAR ? 1 : 0;
+    resolved = inst->beginDrawingBufferRead(
+        (int64_t)std::min(srcX0, srcX1) - margin, (int64_t)std::min(srcY0, srcY1) - margin,
+        (int64_t)std::max(srcX0, srcX1) + margin, (int64_t)std::max(srcY0, srcY1) + margin);
+  }
   glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter);
+  if (resolved) {
+    inst->endDrawingBufferRead();
+  }
 }
 
 GL_METHOD(FramebufferTextureLayer) {
@@ -3322,7 +3532,19 @@ GL_METHOD(RenderbufferStorageMultisample) {
   GLenum internalformat = Nan::To<int32_t>(info[2]).ToChecked();
   GLsizei width = Nan::To<int32_t>(info[3]).ToChecked();
   GLsizei height = Nan::To<int32_t>(info[4]).ToChecked();
-  glRenderbufferStorageMultisample(target, samples, internalformat, width, height);
+
+  // The drawing buffer's depth and stencil get the formats renderbufferStorage gives them.
+  if (internalformat == GL_DEPTH_STENCIL_OES) {
+    internalformat = GL_DEPTH24_STENCIL8_OES;
+  } else if (internalformat == GL_DEPTH_COMPONENT32_OES) {
+    internalformat = inst->preferredDepth;
+  }
+
+  if (inst->isWebGL2) {
+    glRenderbufferStorageMultisample(target, samples, internalformat, width, height);
+  } else {
+    glRenderbufferStorageMultisampleANGLE(target, samples, internalformat, width, height);
+  }
 }
 
 GL_METHOD(TexStorage2D) {
@@ -3415,7 +3637,11 @@ GL_METHOD(CopyTexSubImage3D) {
   GLint y = Nan::To<int32_t>(info[6]).ToChecked();
   GLsizei width = Nan::To<int32_t>(info[7]).ToChecked();
   GLsizei height = Nan::To<int32_t>(info[8]).ToChecked();
+  bool resolved = inst->beginDrawingBufferRead(x, y, (int64_t)x + width, (int64_t)y + height);
   glCopyTexSubImage3D(target, level, xoffset, yoffset, zoffset, x, y, width, height);
+  if (resolved) {
+    inst->endDrawingBufferRead();
+  }
 }
 
 GL_METHOD(CompressedTexImage3D) {

@@ -654,6 +654,60 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
         0)
     }
 
+    let storage = 0
+    let attachment = 0
+    if (contextAttributes.depth && contextAttributes.stencil) {
+      storage = this.DEPTH_STENCIL
+      attachment = this.DEPTH_STENCIL_ATTACHMENT
+    } else if (contextAttributes.depth) {
+      storage = 0x81A7
+      attachment = this.DEPTH_ATTACHMENT
+    } else if (contextAttributes.stencil) {
+      storage = this.STENCIL_INDEX8
+      attachment = this.STENCIL_ATTACHMENT
+    }
+
+    // An antialiased drawing buffer renders to a multisampled renderbuffer, and is resolved into the color texture, on a framebuffer of its own, to be read.
+    const samples = drawingBuffer._samples
+    if (samples) {
+      // A multisampled buffer of the largest size can be more than the GPU allocates, and then a smaller one is made, as a browser does.
+      this._saveError()
+      for (;;) {
+        super.bindRenderbuffer(this.RENDERBUFFER, drawingBuffer._multisampleColor)
+        super.renderbufferStorageMultisample(
+          this.RENDERBUFFER,
+          samples,
+          contextAttributes.alpha ? 0x8058 : 0x8051,
+          width,
+          height)
+        if (storage) {
+          super.bindRenderbuffer(this.RENDERBUFFER, drawingBuffer._depthStencil)
+          super.renderbufferStorageMultisample(
+            this.RENDERBUFFER,
+            samples,
+            storage,
+            width,
+            height)
+        }
+        let failed = false
+        while (super.getError() !== this.NO_ERROR) {
+          failed = true
+        }
+        if (!failed || (width === 1 && height === 1)) {
+          break
+        }
+        width = Math.max(width >> 1, 1)
+        height = Math.max(height >> 1, 1)
+      }
+      this._restoreError(this.NO_ERROR)
+      super.framebufferRenderbuffer(
+        this.FRAMEBUFFER,
+        this.COLOR_ATTACHMENT0,
+        this.RENDERBUFFER,
+        drawingBuffer._multisampleColor)
+      super.bindFramebuffer(this.FRAMEBUFFER, drawingBuffer._resolveFramebuffer)
+    }
+
     // Update color attachment
     super.bindTexture(this.TEXTURE_2D, drawingBuffer._color)
     const colorFormat = contextAttributes.alpha ? this.RGBA : this.RGB
@@ -675,30 +729,23 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
       this.TEXTURE_2D,
       drawingBuffer._color,
       0)
-
-    // Update depth-stencil attachments if needed
-    let storage = 0
-    let attachment = 0
-    if (contextAttributes.depth && contextAttributes.stencil) {
-      storage = this.DEPTH_STENCIL
-      attachment = this.DEPTH_STENCIL_ATTACHMENT
-    } else if (contextAttributes.depth) {
-      storage = 0x81A7
-      attachment = this.DEPTH_ATTACHMENT
-    } else if (contextAttributes.stencil) {
-      storage = this.STENCIL_INDEX8
-      attachment = this.STENCIL_ATTACHMENT
+    if (samples) {
+      super.bindFramebuffer(this.FRAMEBUFFER, drawingBuffer._framebuffer)
+      super._setDrawingBufferResolve(drawingBuffer._framebuffer, drawingBuffer._resolveFramebuffer, width, height)
     }
 
+    // Update depth-stencil attachments if needed
     if (storage) {
       super.bindRenderbuffer(
         this.RENDERBUFFER,
         drawingBuffer._depthStencil)
-      super.renderbufferStorage(
-        this.RENDERBUFFER,
-        storage,
-        width,
-        height)
+      if (!samples) {
+        super.renderbufferStorage(
+          this.RENDERBUFFER,
+          storage,
+          width,
+          height)
+      }
       super.framebufferRenderbuffer(
         this.FRAMEBUFFER,
         attachment,
@@ -715,6 +762,9 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     }
     this.bindTexture(this.TEXTURE_2D, prevTexture)
     this.bindRenderbuffer(this.RENDERBUFFER, prevRenderbuffer)
+
+    this.drawingBufferWidth = width
+    this.drawingBufferHeight = height
   }
 
   // Shows the drawing buffer in the context's window, and then clears it unless preserveDrawingBuffer is set, as a browser does when it composites a canvas.
@@ -734,8 +784,6 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     width = Math.min(Math.max(width, 1), maxWidth)
     height = Math.min(Math.max(height, 1), maxHeight)
     this._resizeDrawingBuffer(width, height)
-    this.drawingBufferWidth = width
-    this.drawingBufferHeight = height
   }
 
   // Reads the drawing buffer as a canvas holds it for texture uploads: RGBA with 8 bits per channel, the top row first and alpha not premultiplied, as in ImageData.
@@ -3492,8 +3540,6 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     if (width !== this.drawingBufferWidth ||
       height !== this.drawingBufferHeight) {
       this._resizeDrawingBuffer(width, height)
-      this.drawingBufferWidth = width
-      this.drawingBufferHeight = height
     }
   }
 
@@ -4530,6 +4576,18 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
       super.createFramebuffer(),
       super.createTexture(),
       super.createRenderbuffer())
+
+    // Antialiasing is a request, which is dropped if the GPU has no multisampling.
+    if (this._contextAttributes.antialias) {
+      const samples = super._drawingBufferSamples()
+      if (samples > 1) {
+        this._drawingBuffer._samples = samples
+        this._drawingBuffer._multisampleColor = super.createRenderbuffer()
+        this._drawingBuffer._resolveFramebuffer = super.createFramebuffer()
+      } else {
+        this._contextAttributes.antialias = false
+      }
+    }
 
     this._resizeDrawingBuffer(width, height)
   }

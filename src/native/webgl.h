@@ -170,6 +170,20 @@ struct WebGLRenderingContext : public node::ObjectWrap {
   bool swap(GLuint framebuffer, GLint width, GLint height, bool clear);
   static NAN_METHOD(Swap);
 
+  // The framebuffer of an antialiased drawing buffer and the one it's resolved into to be read, with their size. Both are 0 without antialiasing.
+  GLuint msFramebuffer;
+  GLuint resolveFramebuffer;
+  GLint msWidth;
+  GLint msHeight;
+  GLint drawingBufferSamples();
+  bool rejectWebGL2FramebufferTarget(GLenum target);
+  void blitColor(GLint x0, GLint y0, GLint x1, GLint y1);
+  void resolveDrawingBuffer(GLint x0, GLint y0, GLint x1, GLint y1);
+  bool beginDrawingBufferRead(int64_t x0, int64_t y0, int64_t x1, int64_t y1);
+  void endDrawingBufferRead();
+  static NAN_METHOD(DrawingBufferSamples);
+  static NAN_METHOD(SetDrawingBufferResolve);
+
   static NAN_METHOD(VertexAttribDivisorANGLE);
   static NAN_METHOD(DrawArraysInstancedANGLE);
   static NAN_METHOD(DrawElementsInstancedANGLE);
