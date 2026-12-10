@@ -3800,10 +3800,18 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     if (!this._checkUnpackSource(pixels)) {
       return
     }
+    if ((target === this.TEXTURE_3D || target === this.TEXTURE_2D_ARRAY) && this._getActiveTexture(target) === null) {
+      this.setError(this.INVALID_OPERATION)
+      return
+    }
     if (isImageSource(pixels)) {
       const image = imageData(pixels)
       if (image == null) {
         throw new TypeError('texImage3D(GLenum, GLint, GLenum, GLint, GLint, GLint, GLint, GLenum, GLenum, ImageData | HTMLImageElement | HTMLCanvasElement | HTMLVideoElement)')
+      }
+      if ((depth | 0) < 1) {
+        this.setError(this.INVALID_OPERATION)
+        return
       }
       return this._uploadImage(image, format, type, data => this.texImage3D(target, level, internalFormat, width, height, depth, border, format, type, data), { width: width | 0, height: height | 0, depth: depth | 0 })
     }
@@ -3845,6 +3853,10 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
       const image = imageData(pixels)
       if (image == null) {
         throw new TypeError('texSubImage3D(GLenum, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLenum, GLenum, ImageData | HTMLImageElement | HTMLCanvasElement | HTMLVideoElement)')
+      }
+      if ((depth | 0) < 1) {
+        this.setError(this.INVALID_OPERATION)
+        return
       }
       return this._uploadImage(image, format, type, data => this.texSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, data), { width: width | 0, height: height | 0, depth: depth | 0 })
     }
