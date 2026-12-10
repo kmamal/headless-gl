@@ -15,9 +15,8 @@ const isPrerelease = version.includes('-')
 const [ , owner, repo ] = pkg.repository.url.match(/([^/:]+)\/([^/]+)\.git$/u)
 
 const { platform, arch } = process
-const abi = process.versions.modules
 const targetArch = process.env.CROSS_COMPILE_ARCH || arch
-const assetName = `gl-v${version}-node_v${abi}-${platform}-${targetArch}.tar.gz`
+const assetName = `gl-v${version}-${platform}-${targetArch}.tar.gz`
 
 module.exports = {
 	dir,

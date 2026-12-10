@@ -10,9 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "nan.h"
-#include <node.h>
-#include <v8.h>
+#include "node-api-compat.h"
 
 #define EGL_EGL_PROTOTYPES 0
 #define GL_GLES_PROTOTYPES 0
