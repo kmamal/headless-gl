@@ -1,3 +1,85 @@
+# @kmamal/gl
+
+This is a fork of the [`headless-gl`](https://github.com/stackgl/headless-gl#readme) package that works together with [`@kmamal/sdl`](https://github.com/kmamal/node-sdl#readme) to let you draw WebGL to real windows.
+Headless use works as in `headless-gl` with [some differences](#differences-from-headless-gl).
+The rest of this document is `headless-gl`'s, so where it says `gl`, install and import `@kmamal/gl`.
+
+```js
+const sdl = require('@kmamal/sdl')
+const createContext = require('@kmamal/gl')
+
+const window = sdl.video.createWindow({
+  title: "Hello, World!",
+  opengl: true,
+})
+
+// Clear screen to red
+const { pixelWidth: width, pixelHeight: height } = window
+const gl = createContext(width, height, {}, { window })
+gl.clearColor(1, 0, 0, 1)
+gl.clear(gl.COLOR_BUFFER_BIT)
+gl.swap()
+```
+
+## Differences from `headless-gl`
+
+### Rendering to a window
+
+Call `createContext` or `createCanvas` with the `window` option.
+The window must have been created with `opengl: true`, otherwise creating the context fails.
+
+Contexts created this way have these differences from headless contexts:
+
+* `gl.swap()` presents the frame, and then clears the drawing buffer unless `preserveDrawingBuffer` is set, as a browser does.
+* `drawingBufferWidth` and `drawingBufferHeight` do not follow the window. When the window is resized, call `gl.getExtension('STACKGL_resize_drawingbuffer').resize(pixelWidth, pixelHeight)` or set the canvas's `width` and `height` to update them.
+* Destroy the context with `gl.getExtension('STACKGL_destroy_context').destroy()` before destroying the window.
+* EGL allows one surface per window, so destroy a window's context before creating another one on the same window.
+* The `'swiftshader'` backend can't present to a window.
+* On Wayland only the `'vulkan'` backend can present to a window, so that's what `'auto'` chooses there.
+
+### Antialiasing
+
+To follow browser behavior more closely, headless and window contexts both enable antialiasing by default.
+Pass `antialias: false` in the context attributes to get `headless-gl`'s behavior back.
+If antialiasing is enabled, but the platform cannot multisample, the context falls back to a non-antialiased drawing buffer and `getContextAttributes().antialias` reports `false`.
+
+### Worker threads
+
+The library can be loaded in `worker_threads`, and each thread can create and use its own contexts.
+A context belongs to the thread that created it and is destroyed when that thread exits.
+
+An SDL window can only be created on the main thread, but a worker can still render to it directly from its own thread.
+Post the window's `native` value to the worker, and pass `{ native }` as the `window` option there:
+
+```js
+// main thread
+const window = sdl.video.createWindow({ opengl: true })
+const worker = new Worker('./render.js', { workerData: { native: window.native, width: window.pixelWidth, height: window.pixelHeight } })
+
+// render.js
+const { native, width, height } = workerData
+const gl = createContext(width, height, {}, { window: { native } })
+```
+
+The main thread also has to forward any resize events to the worker, and it must stop the worker before it destroys the window.
+
+ANGLE's OpenGL backends run every context on the same native context, so with them only one thread at a time may hold contexts: rendering from a worker works as long as the main thread has no contexts of its own.
+Creating a context while another thread holds some fails, for headless contexts too.
+The `'swiftshader'` and `'vulkan'` [backends](#backends) let several threads render at once.
+
+### The `'vulkan'` backend
+
+On Linux, `backend: 'vulkan'` renders with the system's Vulkan.
+Like `'opengles'` it's in beta, and `'auto'` never chooses it, except for a window on Wayland.
+It can't be used in the same process as `'swiftshader'`, because ANGLE runs both on the same display.
+
+### Extensions
+
+These extensions are available in addition to the ones in `headless-gl`:
+
+* `WEBGL_lose_context`: `loseContext()` and `restoreContext()`, together with the `webglcontextlost` and `webglcontextrestored` events on the canvas. As in browsers, a context is only restored if a `webglcontextlost` listener called `preventDefault()`.
+* `WEBGL_compressed_texture_etc` and `WEBGL_compressed_texture_astc`: compressed texture formats. Use `getSupportedExtensions()` to see which ones the platform supports.
+
 # gl
 
 [![ci](https://github.com/stackgl/headless-gl/actions/workflows/ci.yml/badge.svg)](https://github.com/stackgl/headless-gl/actions/workflows/ci.yml)
@@ -88,8 +170,8 @@ const gl = createGL(width, height)
 
 * `width` is the width of the drawing buffer
 * `height` is the height of the drawing buffer
-* `contextAttributes` is an optional object whose properties are the [WebGL context attributes](https://www.khronos.org/registry/webgl/specs/latest/1.0/#5.2). Only `alpha`, `depth` and `stencil` change the drawing buffer, and `antialias` is always off. Nothing composites the drawing buffer in Node, so it's always preserved whatever `preserveDrawingBuffer` is. `premultipliedAlpha` says whether uploading `gl.canvas` as a texture takes the drawing buffer's colors to be premultiplied by alpha. `failIfMajorPerformanceCaveat` makes creating the context fail when it would render on the CPU, as in browsers: with Mesa's llvmpipe, SwiftShader, Windows's WARP or Apple's software renderer. `'auto'` then skips the [backends](#backends) that would, and fails only when they all would. The rest only change what `getContextAttributes` reports.
-* `options` is an optional object whose `contextType` property is the type of context to create, as `getContext` takes it: `'webgl'`, the default, for WebGL1, or `'webgl2'` for WebGL2. Its `backend` property chooses what renders the context, as [Backends](#backends) describes.
+* `contextAttributes` is an optional object whose properties are the [WebGL context attributes](https://www.khronos.org/registry/webgl/specs/latest/1.0/#5.2). Only `alpha`, `depth`, `stencil` and `antialias` change the drawing buffer. Nothing composites the drawing buffer in Node, so it's always preserved whatever `preserveDrawingBuffer` is, unless the context [presents to a window](#rendering-to-a-window). `premultipliedAlpha` says whether uploading `gl.canvas` as a texture takes the drawing buffer's colors to be premultiplied by alpha. `failIfMajorPerformanceCaveat` makes creating the context fail when it would render on the CPU, as in browsers: with Mesa's llvmpipe, SwiftShader, Windows's WARP or Apple's software renderer. `'auto'` then skips the [backends](#backends) that would, and fails only when they all would. The rest only change what `getContextAttributes` reports.
+* `options` is an optional object whose `contextType` property is the type of context to create, as `getContext` takes it: `'webgl'`, the default, for WebGL1, or `'webgl2'` for WebGL2. Its `backend` property chooses what renders the context, as [Backends](#backends) describes. Its `window` property is a window to [present to](#rendering-to-a-window).
 
 If `width` or `height` is larger than the GPU allows, the drawing buffer is made as large as it allows, as in browsers, and `gl.drawingBufferWidth` and `gl.drawingBufferHeight` give its size. The `STACKGL_resize_drawingbuffer` extension does the same.
 
@@ -131,7 +213,7 @@ Every context has a canvas, which `gl.canvas` returns, including contexts from `
 * Texture uploads take the canvas as an image of its drawing buffer, as browsers do, and so does another library's canvas whose `getContext` returns a headless-gl context. Either can be another context's canvas or the uploading context's own.
 * Its `style` is an object that nothing reads, for code that styles a canvas as it resizes it, as three.js's `setSize` does.
 * Assigning `gl.canvas` replaces what it returns, for libraries that wrap a context in a canvas of their own.
-* Posting it to a worker throws a `DataCloneError`, in Node 22.10 and later, since a context can't move to another thread. To draw in a worker, load `gl` only in that worker, never in the main thread, and create the canvas there. `gl` works in only one thread per process: once a thread has loaded it, loading it in another thread throws "Module did not self-register".
+* Posting it to a worker throws a `DataCloneError`, in Node 22.10 and later, since a context can't move to another thread. To draw in a worker, create the canvas there, as [Worker threads](#worker-threads) describes.
 * Its `[Symbol.dispose]()` destroys its context, as `STACKGL_destroy_context` does, so `using canvas = createCanvas(width, height)` frees the context when the block ends, in Node versions with `using` declarations (24 and later). Browsers' canvases don't have it.
 
 Canvases have no `toDataURL`, `toBlob` or `convertToBlob`. To save what a context has drawn as an image, read its pixels with `readPixels` and encode them with an image library, such as [sharp](https://sharp.pixelplumbing.com):
@@ -261,7 +343,8 @@ const canvas = createCanvas(width, height, { backend: 'swiftshader' })
 | `'d3d11'` | Direct3D 11 | Windows |
 | `'swiftshader'` | [SwiftShader](https://swiftshader.googlesource.com/SwiftShader), on the CPU, with no GPU or X server | Linux |
 | `'opengles'` | the system's OpenGL ES, with no X server, in [beta](#the-opengles-backend) | Linux with Mesa |
-| `'auto'` | the first of these that works, except `'opengles'` | everywhere |
+| `'vulkan'` | the system's Vulkan, in [beta](#the-vulkan-backend) | Linux |
+| `'auto'` | the first of these that works, except `'opengles'` and `'vulkan'` | everywhere |
 
 `'auto'` tries the system's own backends, then SwiftShader where the build includes it:
 
@@ -310,12 +393,10 @@ It hasn't been tested with NVIDIA's driver.
 
 ## Limitations
 
-* **No context loss.** There's no `WEBGL_lose_context`, so `isContextLost()` always returns `false`, and `webglcontextlost` never fires. To free a context, use [`STACKGL_destroy_context`](#stackgl_destroy_context).
 * **No 2D context.** `getContext('2d')` returns `null`. For 2D drawing, use a library such as [node-canvas](https://github.com/Automattic/node-canvas), whose canvases headless-gl can upload as textures.
-* **No antialiasing.** The `antialias` attribute is ignored. In WebGL2, you can draw into a multisampled renderbuffer and resolve it into the drawing buffer with `blitFramebuffer`. The renderbuffer's format has to match the drawing buffer's: `RGBA8`, or `RGB8` with `alpha: false`.
 * **No image export.** Canvases have no `toDataURL` or `toBlob`. Read the pixels and encode them, as [Canvases](#canvases) shows.
 * **No `<img>` or `<video>` elements.** Texture uploads take pixel data, as the [FAQ](#how-are-img-and-video-elements-implemented) describes.
-* **One thread per process.** `gl` works only in the first thread that loads it.
+* **One thread at a time with OpenGL.** With the OpenGL backends, only one thread at a time can hold contexts, as [Worker threads](#worker-threads) describes.
 * **WebGL2 conformance.** WebGL2 hasn't been tested against the official [WebGL 2.0 conformance suite](https://www.khronos.org/registry/webgl/conformance-suites/2.0.0/webgl-conformance-tests.html) yet.
 
 ## System dependencies
@@ -433,7 +514,10 @@ Supported extensions by WebGL version. "Built in" means WebGL2 has the feature i
 | [`OES_texture_float_linear`](https://www.khronos.org/registry/webgl/extensions/OES_texture_float_linear/) | Yes | Yes |
 | [`WEBGL_compressed_texture_s3tc`](https://www.khronos.org/registry/webgl/extensions/WEBGL_compressed_texture_s3tc/) | Yes | Yes |
 | [`WEBGL_compressed_texture_s3tc_srgb`](https://www.khronos.org/registry/webgl/extensions/WEBGL_compressed_texture_s3tc_srgb/) | Yes | Yes |
+| [`WEBGL_compressed_texture_astc`](https://www.khronos.org/registry/webgl/extensions/WEBGL_compressed_texture_astc/) | Yes⁴ | Yes⁴ |
+| [`WEBGL_compressed_texture_etc`](https://www.khronos.org/registry/webgl/extensions/WEBGL_compressed_texture_etc/) | Yes⁴ | Yes⁴ |
 | [`WEBGL_debug_renderer_info`](https://www.khronos.org/registry/webgl/extensions/WEBGL_debug_renderer_info/) | Yes | Yes |
+| [`WEBGL_lose_context`](https://www.khronos.org/registry/webgl/extensions/WEBGL_lose_context/) | Yes | Yes |
 | [`EXT_color_buffer_float`](https://www.khronos.org/registry/webgl/extensions/EXT_color_buffer_float/) | No | Yes |
 | [`WEBGL_provoking_vertex`](https://www.khronos.org/registry/webgl/extensions/WEBGL_provoking_vertex/) | No | Yes³ |
 | [`WEBGL_color_buffer_float`](https://www.khronos.org/registry/webgl/extensions/WEBGL_color_buffer_float/) | Yes | Use `EXT_color_buffer_float` |
@@ -457,6 +541,8 @@ Supported extensions by WebGL version. "Built in" means WebGL2 has the feature i
 ² Not with `'opengles'` on Mesa 22.3, as on Debian 12.
 
 ³ Not with SwiftShader or `'opengles'`.
+
+⁴ Where the GPU has the formats.
 
 Float textures are built into WebGL2, but rendering to them still needs `EXT_color_buffer_float`, or `EXT_color_buffer_half_float` for 16-bit float textures.
 

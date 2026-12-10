@@ -185,14 +185,14 @@ declare namespace createContext {
   const HeadlessCanvas: {
     readonly prototype: HeadlessCanvas;
     /**
-     * @throws {TypeError} if `width` or `height` converts to NaN, an infinite number, a negative number, or a number above `Number.MAX_SAFE_INTEGER`, or if `options.backend`, or `HEADLESS_GL_BACKEND` when it's undefined, isn't a backend.
+     * @throws {TypeError} if `width` or `height` converts to NaN, an infinite number, a negative number, or a number above `Number.MAX_SAFE_INTEGER`, or if `options.backend`, or `HEADLESS_GL_BACKEND` when it's undefined, isn't a backend, or if `options.window` isn't an `@kmamal/sdl` window.
      */
     new(width: number, height: number, options?: CanvasOptions): HeadlessCanvas;
   };
 
   /**
    * Creates a canvas without a context, which its getContext creates, as on an OffscreenCanvas.
-   * @throws {TypeError} if `width` or `height` converts to NaN, an infinite number, a negative number, or a number above `Number.MAX_SAFE_INTEGER`, or if `options.backend`, or `HEADLESS_GL_BACKEND` when it's undefined, isn't a backend.
+   * @throws {TypeError} if `width` or `height` converts to NaN, an infinite number, a negative number, or a number above `Number.MAX_SAFE_INTEGER`, or if `options.backend`, or `HEADLESS_GL_BACKEND` when it's undefined, isn't a backend, or if `options.window` isn't an `@kmamal/sdl` window.
    */
   function createCanvas(width: number, height: number, options?: CanvasOptions): HeadlessCanvas;
 
@@ -225,6 +225,17 @@ declare namespace createContext {
   }
 
   /**
+   * What a context that was created with the window option has besides WebGL.
+   */
+  interface WindowPresentation {
+    /**
+     * Shows the drawing buffer in the context's window, and then clears it unless preserveDrawingBuffer is set, as a browser does when it composites a canvas. Only contexts created with the window option have it.
+     * @throws {Error} if the window is destroyed.
+     */
+    swap?(): void;
+  }
+
+  /**
    * getExtension for the extensions headless-gl supports that TypeScript's DOM types don't declare yet.
    */
   interface SupplementalExtensions {
@@ -247,9 +258,9 @@ declare namespace createContext {
    */
   interface CustomContextTypes {}
 
-  type WebGLRenderingContext = (CustomContextTypes extends { WebGLRenderingContext: infer T } ? T : HeadlessWebGLRenderingContext) & StackGLExtension & SupplementalExtensions;
+  type WebGLRenderingContext = (CustomContextTypes extends { WebGLRenderingContext: infer T } ? T : HeadlessWebGLRenderingContext) & StackGLExtension & SupplementalExtensions & WindowPresentation;
 
-  type WebGL2RenderingContext = (CustomContextTypes extends { WebGL2RenderingContext: infer T } ? T : HeadlessWebGL2RenderingContext) & StackGLExtension & SupplementalExtensions;
+  type WebGL2RenderingContext = (CustomContextTypes extends { WebGL2RenderingContext: infer T } ? T : HeadlessWebGL2RenderingContext) & StackGLExtension & SupplementalExtensions & WindowPresentation;
 
   /**
    * The class of WebGL1 contexts, for instanceof checks. It can't be constructed directly.
@@ -268,7 +279,7 @@ declare namespace createContext {
   };
 
   /**
-   * The WebGL context attributes. Only alpha, depth, stencil, premultipliedAlpha, and failIfMajorPerformanceCaveat have an effect: antialias is always off, and the others are only reported by getContextAttributes. premultipliedAlpha says whether uploading the context's canvas as a texture takes the drawing buffer's colors to be premultiplied by alpha. failIfMajorPerformanceCaveat makes creating the context fail when it would render on the CPU, with Mesa's llvmpipe, SwiftShader, Windows's WARP, or Apple's software renderer, and 'auto' then skips the backends that would. Nothing composites the drawing buffer in Node, so it's always preserved whatever preserveDrawingBuffer is.
+   * The WebGL context attributes. Only alpha, depth, stencil, antialias, premultipliedAlpha, and failIfMajorPerformanceCaveat have an effect, and preserveDrawingBuffer with a window, and the others are only reported by getContextAttributes. antialias, which is on by default, asks for a multisampled drawing buffer, and getContextAttributes reports false when the GPU has none. premultipliedAlpha says whether uploading the context's canvas as a texture takes the drawing buffer's colors to be premultiplied by alpha. failIfMajorPerformanceCaveat makes creating the context fail when it would render on the CPU, with Mesa's llvmpipe, SwiftShader, Windows's WARP, or Apple's software renderer, and 'auto' then skips the backends that would. Nothing composites the drawing buffer in Node, so it's always preserved whatever preserveDrawingBuffer is, except that swap clears it when preserveDrawingBuffer is false.
    */
   type ContextAttributes = WebGLContextAttributes;
 
@@ -278,9 +289,10 @@ declare namespace createContext {
    * - `'opengl'` is the system's OpenGL, which needs an X server on Linux. `'metal'` is macOS's Metal, and `'d3d11'` is Windows's Direct3D 11.
    * - `'swiftshader'` renders on the CPU with SwiftShader, with no window system or GPU. Linux builds include it.
    * - `'opengles'` is the system's OpenGL ES through EGL, on Linux with Mesa, with no X server: on a GPU that Mesa drives, or else on the CPU with llvmpipe. It's in beta, and `'auto'` never chooses it.
+   * - `'vulkan'` is the system's Vulkan, on Linux. It's in beta, and `'auto'` never chooses it, except for a Wayland window, which only it can present to. It can't be used in the same process as `'swiftshader'`.
    * The renderer string, from WEBGL_debug_renderer_info's UNMASKED_RENDERER_WEBGL, shows which one a context got.
    */
-  type Backend = 'auto' | 'opengl' | 'metal' | 'd3d11' | 'swiftshader' | 'opengles';
+  type Backend = 'auto' | 'opengl' | 'metal' | 'd3d11' | 'swiftshader' | 'opengles' | 'vulkan';
 
   /**
    * How to create a canvas's context, apart from its attributes.
@@ -290,6 +302,18 @@ declare namespace createContext {
      * The ANGLE backend for the context. When it's undefined, the `HEADLESS_GL_BACKEND` environment variable chooses, as it is when the canvas is created, and `'auto'` when that's unset or empty. A backend that can't work here makes context creation fail.
      */
     backend?: Backend;
+    /**
+     * An `@kmamal/sdl` window created with `{ opengl: true }`, which the context presents its drawing buffer to when its swap is called. The `'swiftshader'` backend can't present to a window.
+     */
+    window?: SdlWindow | null;
+  }
+
+  /**
+   * The parts of an `@kmamal/sdl` window that a context uses.
+   */
+  interface SdlWindow {
+    readonly native: unknown;
+    readonly destroyed?: boolean;
   }
 
   /**
@@ -306,7 +330,7 @@ declare namespace createContext {
 /**
  * @throws {Error} with the code `HEADLESS_GL_CONTEXT_CREATION_FAILED` if the context can't be created, for example when the ANGLE libraries can't be loaded or the backend can't work here.
  * @throws {RangeError} if `width` or `height` is less than 1.
- * @throws {TypeError} if `options.contextType` isn't `'webgl'` or `'webgl2'`, or if `options.backend`, or `HEADLESS_GL_BACKEND` when it's undefined, isn't a backend.
+ * @throws {TypeError} if `options.contextType` isn't `'webgl'` or `'webgl2'`, or if `options.backend`, or `HEADLESS_GL_BACKEND` when it's undefined, isn't a backend, or if `options.window` isn't an `@kmamal/sdl` window.
  */
 declare function createContext(
   width: number,
@@ -318,7 +342,7 @@ declare function createContext(
 /**
  * @throws {Error} with the code `HEADLESS_GL_CONTEXT_CREATION_FAILED` if the context can't be created, for example when the ANGLE libraries can't be loaded or the backend can't work here.
  * @throws {RangeError} if `width` or `height` is less than 1.
- * @throws {TypeError} if `options.contextType` isn't `'webgl'` or `'webgl2'`, or if `options.backend`, or `HEADLESS_GL_BACKEND` when it's undefined, isn't a backend.
+ * @throws {TypeError} if `options.contextType` isn't `'webgl'` or `'webgl2'`, or if `options.backend`, or `HEADLESS_GL_BACKEND` when it's undefined, isn't a backend, or if `options.window` isn't an `@kmamal/sdl` window.
  */
 declare function createContext(
   width: number,
@@ -330,7 +354,7 @@ declare function createContext(
 /**
  * @throws {Error} with the code `HEADLESS_GL_CONTEXT_CREATION_FAILED` if the context can't be created, for example when the ANGLE libraries can't be loaded or the backend can't work here.
  * @throws {RangeError} if `width` or `height` is less than 1.
- * @throws {TypeError} if `options.contextType` isn't `'webgl'` or `'webgl2'`, or if `options.backend`, or `HEADLESS_GL_BACKEND` when it's undefined, isn't a backend.
+ * @throws {TypeError} if `options.contextType` isn't `'webgl'` or `'webgl2'`, or if `options.backend`, or `HEADLESS_GL_BACKEND` when it's undefined, isn't a backend, or if `options.window` isn't an `@kmamal/sdl` window.
  */
 declare function createContext(
   width: number,
