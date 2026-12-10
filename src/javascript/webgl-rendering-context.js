@@ -2476,6 +2476,19 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     return super.getError()
   }
 
+  getFragDataLocation (program, name) {
+    if (!checkObject(program)) {
+      throw new TypeError('getFragDataLocation(WebGLProgram, String)')
+    }
+    name += ''
+    if (!program || !isValidString(name) || name.length > this._maxLocationLength()) {
+      this.setError(this.INVALID_VALUE)
+    } else if (this._checkWrapper(program, WebGLProgram)) {
+      return super.getFragDataLocation(program._ | 0, name)
+    }
+    return -1
+  }
+
   _defaultFramebufferAttachment (attachment) {
     switch (attachment) {
       case this.BACK:
@@ -3981,6 +3994,9 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
 
   // Returns the index that the native uniform methods take for a location, or -1 to skip the call, as WebGL does for a null location.
   _getUniformLocationIndex (location) {
+    if (!checkObject(location)) {
+      throw new TypeError('uniform(WebGLUniformLocation, ...)')
+    }
     if (location === null || location === undefined) {
       return -1
     }
@@ -4691,7 +4707,7 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     if (!checkObject(location) ||
       typeof value !== 'object') {
       throw new TypeError(name + '(WebGLUniformLocation, Boolean, Array)')
-    } else if (!!transpose ||
+    } else if ((!!transpose && !this._isWebGL2()) ||
       typeof value !== 'object' ||
       value === null ||
       !value.length ||
