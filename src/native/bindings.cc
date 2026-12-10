@@ -174,6 +174,7 @@ NAN_MODULE_INIT(Init) {
   JS_GL_METHOD("sampleCoverage", SampleCoverage);
   JS_GL_METHOD("destroy", Destroy);
   JS_GL_METHOD("swap", Swap);
+  JS_GL_METHOD("setSwapInterval", SetSwapInterval);
   JS_GL_METHOD("_releaseWindow", ReleaseWindow);
   JS_GL_METHOD("drawBuffersWEBGL", DrawBuffersWEBGL);
   JS_GL_METHOD("extWEBGL_draw_buffers", EXTWEBGL_draw_buffers);

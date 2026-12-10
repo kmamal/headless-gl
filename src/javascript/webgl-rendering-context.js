@@ -363,16 +363,30 @@ function wrapContext (ctx, wrapper) {
     }
   })
 
-  // A lost context has nothing to show, so swapping it does nothing.
+  // A lost context has nothing to show, so swapping it does nothing, and a restored one keeps the swap interval that was set.
+  let rebind = bind
   if (ctx._window) {
+    let swapInterval
     newWrapper.swap = function () {
       if (current instanceof WebGLRenderingContextHelper) {
         current.swap()
       }
     }
+    newWrapper.setSwapInterval = function (interval) {
+      if (current instanceof WebGLRenderingContextHelper) {
+        current.setSwapInterval(interval)
+        swapInterval = interval
+      }
+    }
+    rebind = function (context) {
+      bind(context)
+      if (swapInterval !== undefined && context instanceof WebGLRenderingContextHelper) {
+        context.setSwapInterval(swapInterval)
+      }
+    }
   }
 
-  rebinders.set(newWrapper, bind)
+  rebinders.set(newWrapper, rebind)
   bind(ctx)
   return newWrapper
 }
@@ -909,6 +923,13 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     if (!super.swap(this._drawingBuffer._framebuffer, this.drawingBufferWidth, this.drawingBufferHeight, clear)) {
       this._loseToReset()
     }
+  }
+
+  setSwapInterval (interval) {
+    if (this._window.destroyed) {
+      throw new Error('window is destroyed')
+    }
+    super.setSwapInterval(interval | 0)
   }
 
   // Reallocates and clears the drawing buffer for a canvas of this size, as changing a canvas's width or height does: it's at least 1x1 and no larger than the GPU allows.
