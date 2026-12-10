@@ -31,6 +31,7 @@ The window must have been created with `opengl: true`, otherwise creating the co
 Contexts created this way have these differences from headless contexts:
 
 * `gl.swap()` presents the frame, and then clears the drawing buffer unless `preserveDrawingBuffer` is set, as a browser does.
+* `gl.swap()` waits for the display's refresh (V-Sync) by default. `gl.setSwapInterval(0)` turns that off and `gl.setSwapInterval(1)` turns it back on.
 * `drawingBufferWidth` and `drawingBufferHeight` do not follow the window. When the window is resized, call `gl.getExtension('STACKGL_resize_drawingbuffer').resize(pixelWidth, pixelHeight)` or set the canvas's `width` and `height` to update them.
 * Destroy the context with `gl.getExtension('STACKGL_destroy_context').destroy()` before destroying the window.
 * EGL allows one surface per window, so destroy a window's context before creating another one on the same window.

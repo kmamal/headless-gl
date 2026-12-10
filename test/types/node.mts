@@ -18,6 +18,7 @@ gl.getExtension('EXT_texture_mirror_clamp_to_edge').MIRROR_CLAMP_TO_EDGE_EXT
 const sdlWindow = { native: { gl: new Uint8Array(8) }, destroyed: false }
 const windowed = createGL(1, 1, { antialias: false }, { window: sdlWindow, backend: 'vulkan' })
 windowed.swap?.()
+windowed.setSwapInterval?.(0)
 // @ts-expect-error swap is only there with a window.
 windowed.swap()
 gl.getExtension('WEBGL_lose_context')?.loseContext()

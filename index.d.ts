@@ -233,6 +233,11 @@ declare namespace createContext {
      * @throws {Error} if the window is destroyed.
      */
     swap?(): void;
+    /**
+     * Sets how many display refreshes swap waits for: 1, the default, synchronizes it with the display (V-Sync), 0 presents immediately, and the value is clamped to what the backend supports. It applies from the swap after the next one. Only contexts created with the window option have it.
+     * @throws {Error} if the window is destroyed.
+     */
+    setSwapInterval?(interval: number): void;
   }
 
   /**

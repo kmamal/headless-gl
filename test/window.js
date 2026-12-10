@@ -68,6 +68,7 @@ tape('window option validation', function (t) {
   t.throws(() => createContext(8, 8, {}, { window: { native: {}, destroyed: true } }), /window is destroyed/)
   const gl = createContext(8, 8, {}, { window: null })
   t.equal(gl.swap, undefined, 'contexts without a window have no swap')
+  t.equal(gl.setSwapInterval, undefined, 'contexts without a window have no setSwapInterval')
   gl.getExtension('STACKGL_destroy_context').destroy()
   t.end()
 })
@@ -162,3 +163,34 @@ for (const contextType of ['webgl', 'webgl2']) {
     window.setSizeInPixels(96, 80)
   })
 }
+
+tape('swap waits for the display unless the swap interval is 0', { skip: !available }, function (t) {
+  const window = openWindow('gl-window-swap-interval')
+  const gl = createContext(window.pixelWidth, window.pixelHeight, {}, { window })
+
+  function swapTime () {
+    for (let i = 0; i < 3; i++) {
+      gl.swap()
+    }
+    const start = process.hrtime.bigint()
+    for (let i = 0; i < 20; i++) {
+      gl.swap()
+    }
+    return Number(process.hrtime.bigint() - start) / 1e6
+  }
+
+  const synced = swapTime()
+  gl.setSwapInterval(0)
+  const immediate = swapTime()
+  gl.setSwapInterval(1)
+  const resynced = swapTime()
+  t.ok(synced > 3 * immediate, `swap is synchronized by default: ${synced.toFixed(1)}ms against ${immediate.toFixed(1)}ms`)
+  t.ok(resynced > 3 * immediate, `swap is synchronized again: ${resynced.toFixed(1)}ms against ${immediate.toFixed(1)}ms`)
+
+  window.destroy()
+  t.throws(() => gl.setSwapInterval(0), /window is destroyed/)
+  gl.getExtension('WEBGL_lose_context').loseContext()
+  t.doesNotThrow(() => gl.setSwapInterval(0), 'setSwapInterval does nothing on a lost context')
+  gl.getExtension('STACKGL_destroy_context').destroy()
+  t.end()
+})

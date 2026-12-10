@@ -169,6 +169,9 @@ struct WebGLRenderingContext : public node::ObjectWrap {
   void requestPresentExtensions();
   bool swap(GLuint framebuffer, GLint width, GLint height, bool clear);
   static NAN_METHOD(Swap);
+  EGLint swapInterval;
+  bool swapIntervalApplied;
+  static NAN_METHOD(SetSwapInterval);
 
   // The framebuffer of an antialiased drawing buffer and the one it's resolved into to be read, with their size. Both are 0 without antialiasing.
   GLuint msFramebuffer;
