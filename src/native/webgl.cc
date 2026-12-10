@@ -366,7 +366,7 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
       unpack_premultiply_alpha(false), unpack_colorspace_conversion(0x9244), unpack_alignment(4),
       isWebGL2(createWebGL2Context), hasWindow(windowHandle != nullptr), framebufferBlitNV(false),
       msFramebuffer(0), resolveFramebuffer(0), msWidth(0), msHeight(0),
-      swapError(EGL_SUCCESS), ownerThread(std::this_thread::get_id()), holdsDisplay(false),
+      swapError(EGL_SUCCESS), swapInterval(1), swapIntervalApplied(false), ownerThread(std::this_thread::get_id()), holdsDisplay(false),
       threadConflict(false), webGLToANGLEExtensions(&CaseInsensitiveCompare),
       webGLToOptionalANGLEExtensions(&CaseInsensitiveCompare), next(NULL), prev(NULL) {
 
@@ -543,6 +543,10 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
     // The context that was current may not be any more, so the next call makes its context current again rather than trusting ACTIVE.
     ACTIVE = NULL;
     return;
+  }
+
+  if (hasWindow) {
+    eglSwapInterval(display, 0);
   }
 
   // Success
@@ -1098,6 +1102,9 @@ bool WebGLRenderingContext::swap(GLuint framebuffer, GLint width, GLint height, 
         state = GLCONTEXT_STATE_ERROR;
         return false;
       }
+    } else if (!swapIntervalApplied) {
+      eglSwapInterval(display, swapInterval);
+      swapIntervalApplied = true;
     }
   }
 
@@ -1170,6 +1177,18 @@ bool WebGLRenderingContext::swap(GLuint framebuffer, GLint width, GLint height, 
   }
 
   return swapped;
+}
+
+GL_METHOD(SetSwapInterval) {
+  GL_BOILERPLATE;
+
+  if (!inst->hasWindow) {
+    return Nan::ThrowError("The context has no window to swap.");
+  }
+  inst->swapInterval = Nan::To<int32_t>(info[0]).ToChecked();
+  if (inst->swapIntervalApplied) {
+    eglSwapInterval(inst->display, inst->swapInterval);
+  }
 }
 
 // Returns false when the context was lost, and throws for other failures.

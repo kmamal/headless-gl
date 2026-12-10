@@ -205,6 +205,11 @@ function wrapContext (ctx) {
         ctx.swap()
       }
     }
+    wrapper.setSwapInterval = function (interval) {
+      if (!ctx._contextLost) {
+        ctx.setSwapInterval(interval)
+      }
+    }
   }
 
   Object.defineProperties(wrapper, {
@@ -776,6 +781,13 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     if (!super.swap(this._drawingBuffer._framebuffer, this.drawingBufferWidth, this.drawingBufferHeight, clear)) {
       markContextLost(this, false)
     }
+  }
+
+  setSwapInterval (interval) {
+    if (this._window.destroyed) {
+      throw new Error('window is destroyed')
+    }
+    super.setSwapInterval(interval | 0)
   }
 
   // Reallocates the drawing buffer for a canvas of this size, as setting a canvas's width or height does: it's at least 1x1 and no larger than the GPU allows, and it's cleared even when its size doesn't change.
