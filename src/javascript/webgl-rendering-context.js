@@ -3517,14 +3517,15 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
       }
     }
 
+    const isBitmap = isInstanceOfType(image, 'ImageBitmap')
     const converted = convertImagePixels(
       data,
       image.width,
       image.height,
       format | 0,
       type | 0,
-      super.getParameter(this.UNPACK_PREMULTIPLY_ALPHA_WEBGL),
-      super.getParameter(this.UNPACK_FLIP_Y_WEBGL))
+      !isBitmap && super.getParameter(this.UNPACK_PREMULTIPLY_ALPHA_WEBGL),
+      !isBitmap && super.getParameter(this.UNPACK_FLIP_Y_WEBGL))
     if (!converted) {
       this.setError(this.INVALID_ENUM)
       return
