@@ -70,8 +70,8 @@ function shouldWork (backend) {
 }
 
 tape('backend: values that aren\'t backends throw a TypeError', function (t) {
-  for (const backend of ['vulkan', 'Metal', '', 3, null]) {
-    t.throws(() => createContext(1, 1, {}, { backend }), /The backend option must be one of auto, opengl, metal, d3d11, swiftshader, opengles/, `createGL with ${JSON.stringify(backend)}`)
+  for (const backend of ['webgpu', 'Metal', '', 3, null]) {
+    t.throws(() => createContext(1, 1, {}, { backend }), /The backend option must be one of auto, opengl, metal, d3d11, swiftshader, opengles, vulkan/, `createGL with ${JSON.stringify(backend)}`)
     t.throws(() => createCanvas(1, 1, { backend }), TypeError, `createCanvas with ${JSON.stringify(backend)}`)
     t.throws(() => new HeadlessCanvas(1, 1, { backend }), TypeError, `new HeadlessCanvas with ${JSON.stringify(backend)}`)
   }
@@ -80,7 +80,7 @@ tape('backend: values that aren\'t backends throw a TypeError', function (t) {
 
 tape('backend: HEADLESS_GL_BACKEND chooses when the option is undefined', function (t) {
   withBackendVariable('metl', function () {
-    t.throws(() => createCanvas(1, 1), /HEADLESS_GL_BACKEND must be one of auto, opengl, metal, d3d11, swiftshader, opengles, got metl/, 'a mistyped value throws a TypeError from createCanvas')
+    t.throws(() => createCanvas(1, 1), /HEADLESS_GL_BACKEND must be one of auto, opengl, metal, d3d11, swiftshader, opengles, vulkan, got metl/, 'a mistyped value throws a TypeError from createCanvas')
     t.throws(() => createContext(1, 1), TypeError, 'and from createGL')
     t.throws(() => createCanvas(1, 1, { backend: undefined }), TypeError, 'and when the option is undefined')
     t.ok(createCanvas(1, 1, { backend: 'auto' }), 'an explicit \'auto\' ignores it')
@@ -310,3 +310,31 @@ tape('backend: two backends in one process', function (t) {
   destroy(b)
   t.end()
 })
+
+if (process.platform === 'linux') {
+  tape('backend: vulkan and swiftshader don\'t share a process', function (t) {
+    // ANGLE gives both backends one display, so the second one would render on the first one's device.
+    const script = `
+      const createContext = require(${JSON.stringify(path.join(__dirname, '..', 'index'))})
+      const result = {}
+      try {
+        createContext(1, 1, {}, { backend: 'vulkan' })
+      } catch (error) {
+        result.unavailable = true
+      }
+      try {
+        createContext(1, 1, {}, { backend: 'swiftshader' })
+      } catch (error) {
+        result.message = error.message
+      }
+      console.log(JSON.stringify(result))
+    `
+    const result = JSON.parse(execFileSync(process.execPath, ['-e', script], { encoding: 'utf8' }).trim().split('\n').pop())
+    if (result.unavailable) {
+      t.skip('Vulkan backend unavailable')
+    } else {
+      t.match(result.message, /The swiftshader backend can't be used in the same process as the vulkan backend/, 'the second backend throws')
+    }
+    t.end()
+  })
+}

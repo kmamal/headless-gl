@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -59,6 +61,18 @@ struct WebGLRenderingContext : public node::ObjectWrap {
 
   // The EGL display for each backend initialized so far, keyed by the backend's name, with "" for ANGLE's default display. Contexts on the same backend share a display, and DisposeAll terminates them all.
   static std::map<std::string, EGLDisplay> DISPLAYS;
+  // Guards DISPLAYS, DISPLAY_THREADS and the loading of ANGLE's libraries, since worker threads create contexts too.
+  static std::mutex DISPLAY_MUTEX;
+  // How many contexts each thread has on each display. A display is only terminated once no thread has contexts on it.
+  static std::map<EGLDisplay, std::map<std::thread::id, int>> DISPLAY_THREADS;
+  // The thread the context was created on, the only one that uses it.
+  std::thread::id ownerThread;
+  bool holdsDisplay;
+  // Whether creation failed because another thread has contexts on a display that only one thread can use.
+  bool threadConflict;
+  void releaseDisplay();
+  // Disposes the calling thread's contexts, and terminates the displays that no thread has contexts on.
+  static void DisposeThreadContexts(void *);
 
   // The underlying OpenGL context, and the display it was created on.
   EGLDisplay display;
@@ -90,7 +104,7 @@ struct WebGLRenderingContext : public node::ObjectWrap {
 
   // Context list
   WebGLRenderingContext *next, *prev;
-  static WebGLRenderingContext *CONTEXT_LIST_HEAD;
+  static thread_local WebGLRenderingContext *CONTEXT_LIST_HEAD;
   void registerContext() {
     if (CONTEXT_LIST_HEAD) {
       CONTEXT_LIST_HEAD->prev = this;
@@ -119,7 +133,7 @@ struct WebGLRenderingContext : public node::ObjectWrap {
   virtual ~WebGLRenderingContext();
 
   // Context validation
-  static WebGLRenderingContext *ACTIVE;
+  static thread_local WebGLRenderingContext *ACTIVE;
   bool setActive();
 
   // Returns a copy of pixels with UNPACK_FLIP_Y_WEBGL and UNPACK_PREMULTIPLY_ALPHA_WEBGL applied, laid out as the other unpack parameters say.

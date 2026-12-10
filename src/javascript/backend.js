@@ -4,7 +4,7 @@ const { NativeWebGL } = require('./native-gl')
 
 // The values of the backend option and of HEADLESS_GL_BACKEND. 'auto' tries the OS's own backends, then SwiftShader where this build includes it.
 // browser-index.js has a copy of this list, since this file uses Node's modules.
-const BACKENDS = ['auto', 'opengl', 'metal', 'd3d11', 'swiftshader', 'opengles']
+const BACKENDS = ['auto', 'opengl', 'metal', 'd3d11', 'swiftshader', 'opengles', 'vulkan']
 
 // The backends each OS has without SwiftShader, in the order 'auto' tries them.
 const SYSTEM_BACKENDS = {
@@ -15,7 +15,7 @@ const SYSTEM_BACKENDS = {
 
 // The backends each OS has that are in beta, which 'auto' never tries, so they only work when they're asked for.
 const BETA_BACKENDS = {
-  linux: ['opengles']
+  linux: ['opengles', 'vulkan']
 }
 
 // The files ANGLE's swiftshader backend loads from its own folder, which is the addon's: the SwiftShader driver, the json that names it, and on Linux and Windows the Vulkan loader. Linux builds include them, and copying them next to the addon adds SwiftShader to a build for macOS or Windows.
