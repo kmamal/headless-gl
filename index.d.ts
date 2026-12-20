@@ -223,6 +223,20 @@ declare namespace createContext {
     clipControlEXT(origin: GLenum, depth: GLenum): void;
   }
 
+  interface WEBGL_clip_cull_distance {
+    readonly MAX_CLIP_DISTANCES_WEBGL: 0x0D32;
+    readonly MAX_CULL_DISTANCES_WEBGL: 0x82F9;
+    readonly MAX_COMBINED_CLIP_AND_CULL_DISTANCES_WEBGL: 0x82FA;
+    readonly CLIP_DISTANCE0_WEBGL: 0x3000;
+    readonly CLIP_DISTANCE1_WEBGL: 0x3001;
+    readonly CLIP_DISTANCE2_WEBGL: 0x3002;
+    readonly CLIP_DISTANCE3_WEBGL: 0x3003;
+    readonly CLIP_DISTANCE4_WEBGL: 0x3004;
+    readonly CLIP_DISTANCE5_WEBGL: 0x3005;
+    readonly CLIP_DISTANCE6_WEBGL: 0x3006;
+    readonly CLIP_DISTANCE7_WEBGL: 0x3007;
+  }
+
   interface EXT_texture_mirror_clamp_to_edge {
     readonly MIRROR_CLAMP_TO_EDGE_EXT: 0x8743;
   }
@@ -258,6 +272,7 @@ declare namespace createContext {
     getExtension(extensionName: "EXT_depth_clamp"): EXT_depth_clamp | null;
     getExtension(extensionName: "EXT_texture_mirror_clamp_to_edge"): EXT_texture_mirror_clamp_to_edge | null;
     getExtension(extensionName: "WEBGL_provoking_vertex"): WEBGL_provoking_vertex | null;
+    getExtension(extensionName: "WEBGL_clip_cull_distance"): WEBGL_clip_cull_distance | null;
   }
 
   /**

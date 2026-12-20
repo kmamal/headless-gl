@@ -619,6 +619,7 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
   if (createWebGL2Context) {
     webGLToANGLEExtensions.insert({"EXT_color_buffer_float", {"GL_EXT_color_buffer_float"}});
     webGLToANGLEExtensions.insert({"WEBGL_provoking_vertex", {"GL_ANGLE_provoking_vertex"}});
+    webGLToANGLEExtensions.insert({"WEBGL_clip_cull_distance", {"GL_ANGLE_clip_cull_distance"}});
     webGLToANGLEExtensions.insert(
         {"EXT_color_buffer_half_float", {"GL_EXT_color_buffer_half_float"}});
   } else {
@@ -2914,6 +2915,14 @@ GL_METHOD(GetParameter) {
     return;
 
   case GL_BLEND:
+  case GL_CLIP_DISTANCE0_ANGLE:
+  case GL_CLIP_DISTANCE1_ANGLE:
+  case GL_CLIP_DISTANCE2_ANGLE:
+  case GL_CLIP_DISTANCE3_ANGLE:
+  case GL_CLIP_DISTANCE4_ANGLE:
+  case GL_CLIP_DISTANCE5_ANGLE:
+  case GL_CLIP_DISTANCE6_ANGLE:
+  case GL_CLIP_DISTANCE7_ANGLE:
   case GL_CULL_FACE:
   case GL_DEPTH_CLAMP_EXT:
   case GL_DEPTH_TEST:

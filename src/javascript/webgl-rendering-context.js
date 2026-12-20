@@ -65,6 +65,7 @@ const { getWebGLCompressedTextureASTC } = require('./extensions/webgl-compressed
 const { getWebGLLoseContext, markContextLost } = require('./extensions/webgl-lose-context')
 const { getWebGLProvokingVertex } = require('./extensions/webgl-provoking-vertex')
 const { getEXTClipControl } = require('./extensions/ext-clip-control')
+const { getWebGLClipCullDistance } = require('./extensions/webgl-clip-cull-distance')
 const { stopReleaseOnClose } = require('./window')
 
 // The longest uniform and attribute locations, from the WebGL 1.0 and 2.0 specs.
@@ -165,7 +166,8 @@ const availableExtensions = {
   webgl_compressed_texture_astc: getWebGLCompressedTextureASTC,
   webgl_lose_context: getWebGLLoseContext,
   webgl_provoking_vertex: getWebGLProvokingVertex,
-  ext_clip_control: getEXTClipControl
+  ext_clip_control: getEXTClipControl,
+  webgl_clip_cull_distance: getWebGLClipCullDistance
 }
 
 // The context each wrapper from wrapContext is bound to.
