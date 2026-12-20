@@ -213,6 +213,16 @@ declare namespace createContext {
     readonly DEPTH_CLAMP_EXT: 0x864F;
   }
 
+  interface EXT_clip_control {
+    readonly LOWER_LEFT_EXT: 0x8CA1;
+    readonly UPPER_LEFT_EXT: 0x8CA2;
+    readonly NEGATIVE_ONE_TO_ONE_EXT: 0x935E;
+    readonly ZERO_TO_ONE_EXT: 0x935F;
+    readonly CLIP_ORIGIN_EXT: 0x935C;
+    readonly CLIP_DEPTH_MODE_EXT: 0x935D;
+    clipControlEXT(origin: GLenum, depth: GLenum): void;
+  }
+
   interface EXT_texture_mirror_clamp_to_edge {
     readonly MIRROR_CLAMP_TO_EDGE_EXT: 0x8743;
   }
@@ -244,6 +254,7 @@ declare namespace createContext {
    * getExtension for the extensions headless-gl supports that TypeScript's DOM types don't declare yet.
    */
   interface SupplementalExtensions {
+    getExtension(extensionName: "EXT_clip_control"): EXT_clip_control | null;
     getExtension(extensionName: "EXT_depth_clamp"): EXT_depth_clamp | null;
     getExtension(extensionName: "EXT_texture_mirror_clamp_to_edge"): EXT_texture_mirror_clamp_to_edge | null;
     getExtension(extensionName: "WEBGL_provoking_vertex"): WEBGL_provoking_vertex | null;

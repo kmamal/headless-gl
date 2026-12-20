@@ -102,4 +102,5 @@ It can't be used in the same process as `'swiftshader'`, because ANGLE runs both
 These extensions are available in addition to the ones in `headless-gl`:
 
 * `WEBGL_lose_context`: `loseContext()` and `restoreContext()`, together with the `webglcontextlost` and `webglcontextrestored` events on the canvas. As in browsers, a context is only restored if a `webglcontextlost` listener called `preventDefault()`.
+* `EXT_clip_control`: `clipControlEXT(origin, depth)`, for a clip space with an upper left origin or with depths from 0 to 1, as a reversed depth buffer needs.
 * `WEBGL_compressed_texture_etc` and `WEBGL_compressed_texture_astc`: compressed texture formats. Use `getSupportedExtensions()` to see which ones the platform supports.

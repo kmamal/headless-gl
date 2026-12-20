@@ -601,6 +601,7 @@ WebGLRenderingContext::WebGLRenderingContext(bool createWebGL2Context, const std
   webGLToANGLEExtensions.insert(
       {"EXT_texture_mirror_clamp_to_edge", {"GL_EXT_texture_mirror_clamp_to_edge"}});
   webGLToANGLEExtensions.insert({"EXT_depth_clamp", {"GL_EXT_depth_clamp"}});
+  webGLToANGLEExtensions.insert({"EXT_clip_control", {"GL_EXT_clip_control"}});
   webGLToANGLEExtensions.insert(
       {"WEBGL_compressed_texture_s3tc",
        {"GL_EXT_texture_compression_dxt1", "GL_ANGLE_texture_compression_dxt3",
@@ -3424,6 +3425,12 @@ GL_METHOD(ProvokingVertexANGLE) {
   GL_BOILERPLATE;
 
   glProvokingVertexANGLE(Nan::To<int32_t>(info[0]).ToChecked());
+}
+
+GL_METHOD(ClipControlEXT) {
+  GL_BOILERPLATE;
+
+  glClipControlEXT(Nan::To<int32_t>(info[0]).ToChecked(), Nan::To<int32_t>(info[1]).ToChecked());
 }
 
 GL_METHOD(IsVertexArrayOES) {
