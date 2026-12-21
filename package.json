@@ -26,9 +26,9 @@
   },
   "devDependencies": {
     "@kmamal/gl-conformance": "2.3.2",
-    "@kmamal/sdl": "1.0.0-12",
+    "@kmamal/sdl": "1.0.0-14",
     "detect-libc": "2.1.2",
-    "node-gyp": "13.1.0",
+    "node-gyp": "13.2.0",
     "tape": "5.11.0",
     "typescript": "6.0.3"
   },
