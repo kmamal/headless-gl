@@ -10,3 +10,9 @@ test/
 scripts/angle-assets.js
 scripts/angle-musl/
 scripts/webgl-types.js
+docs/
+scripts/clean.mjs
+scripts/pretest.mjs
+scripts/publish-platforms.mjs
+scripts/release.mjs
+scripts/upload-release.mjs

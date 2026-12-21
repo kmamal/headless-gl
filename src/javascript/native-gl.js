@@ -1,5 +1,4 @@
-const NativeWebGL = require('../../dist/webgl.node')
-NativeWebGL.path = require.resolve('../../dist/webgl.node')
+const NativeWebGL = require('./load-addon').loadAddon()
 const { WebGLRenderingContext: NativeWebGLRenderingContext } = NativeWebGL
 process.on('exit', NativeWebGL.cleanup)
 

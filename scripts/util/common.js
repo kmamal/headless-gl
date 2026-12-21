@@ -16,10 +16,26 @@ const [ , owner, repo ] = pkg.repository.url.match(/([^/:]+)\/([^/]+)\.git$/u)
 
 const { platform, arch } = process
 const targetArch = process.env.CROSS_COMPILE_ARCH || arch
-const assetName = `gl-v${version}-${platform}-${targetArch}.tar.gz`
+const getAssetName = (p, a) => `gl-v${version}-${p}-${a}.tar.gz`
+const assetName = getAssetName(platform, targetArch)
+
+const targets = [
+	[ 'linux', 'x64' ],
+	[ 'linux', 'arm64' ],
+	[ 'darwin', 'x64' ],
+	[ 'darwin', 'arm64' ],
+	[ 'win32', 'x64' ],
+	[ 'win32', 'arm64' ],
+]
+
+const isSet = (value) => ![ undefined, '', '0', 'false' ].includes(value)
+const fromSource = isSet(process.env.GL_FROM_SOURCE)
 
 module.exports = {
 	dir,
+	pkg,
+	isSet,
+	fromSource,
 	version,
 	isPrerelease,
 	owner,
@@ -27,5 +43,7 @@ module.exports = {
 	platform,
 	arch,
 	targetArch,
+	getAssetName,
 	assetName,
+	targets,
 }

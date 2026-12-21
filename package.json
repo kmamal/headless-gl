@@ -11,23 +11,23 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "install": "cd scripts && node install.mjs",
-    "download-release": "cd scripts && node download-release.mjs",
     "build": "cd scripts && node build.mjs",
     "upload-release": "cd scripts && node upload-release.mjs",
+    "publish-platforms": "cd scripts && node publish-platforms.mjs",
     "release": "cd scripts && node release.mjs",
     "clean": "cd scripts && node clean.mjs",
+    "pretest": "cd scripts && node pretest.mjs",
     "test": "tape test/*.js"
   },
   "dependencies": {
     "bit-twiddle": "1.0.2",
-    "glsl-tokenizer": "2.1.5",
-    "modern-tar": "0.8.7"
+    "glsl-tokenizer": "2.1.5"
   },
   "devDependencies": {
     "@kmamal/gl-conformance": "2.3.2",
     "@kmamal/sdl": "1.0.0-14",
     "detect-libc": "2.1.2",
+    "modern-tar": "0.8.7",
     "node-gyp": "13.2.0",
     "tape": "5.11.0",
     "typescript": "6.0.3"
@@ -47,5 +47,13 @@
   "types": "index.d.ts",
   "author": "Mikola Lysenko",
   "license": "BSD-2-Clause",
-  "gypfile": true
+  "gypfile": false,
+  "optionalDependencies": {
+    "@kmamal/gl-linux-x64": "10.0.0-13",
+    "@kmamal/gl-linux-arm64": "10.0.0-13",
+    "@kmamal/gl-darwin-x64": "10.0.0-13",
+    "@kmamal/gl-darwin-arm64": "10.0.0-13",
+    "@kmamal/gl-win32-x64": "10.0.0-13",
+    "@kmamal/gl-win32-arm64": "10.0.0-13"
+  }
 }

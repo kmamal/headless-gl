@@ -15,11 +15,10 @@ Prebuilt binaries exist for x64 and arm architectures on all supported platforms
 npm install @kmamal/gl
 ```
 
-Future versions of npm will require you to approve scripts before they run. Approve this package's script with:
-
-```sh
-npm install-scripts approve @kmamal/gl
-```
+The prebuilt binaries come in a separate package for each platform, like `@kmamal/gl-linux-x64`, which npm installs automatically as an optional dependency.
+No install scripts run, so there is nothing to approve.
+Don't install with `--omit=optional`, since that leaves out the binaries.
+On a platform without prebuilt binaries, follow the instructions for [building from source](https://github.com/kmamal/headless-gl/blob/master/docs/building-from-source.md).
 
 ## Examples
 
