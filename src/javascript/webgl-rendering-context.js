@@ -435,7 +435,8 @@ function imageData (pixels, ctx) {
   const { width, height, data, colorSpace, pixelFormat } = image
   // A drawing buffer comes as GL reads it, so it can say it's bottomUp and premultiplied, which other images' own properties of those names mustn't.
   const { bottomUp = false, premultiplied = false } = ctx ? image : {}
-  return { width, height, data, colorSpace, pixelFormat, bottomUp, premultiplied, kind }
+  const bitmap = isInstanceOfType(pixels, 'ImageBitmap')
+  return { width, height, data, colorSpace, pixelFormat, bottomUp, premultiplied, kind, bitmap }
 }
 
 // Converts a value to a GLuint64 as WebIDL does, the way `| 0` converts to a GLint: NaN and the infinities become 0, and other numbers are truncated and wrapped modulo 2^64.
@@ -3821,8 +3822,8 @@ class WebGLRenderingContextHelper extends NativeWebGLRenderingContext {
     const decoded = image.kind === 'image' || (image.kind === 'pixels' && image.colorSpace == null)
     const colorSpace = decoded && super.getParameter(this.UNPACK_COLORSPACE_CONVERSION_WEBGL) === this.NONE ? uploadColorSpace : sourceColorSpace(image)
     const converted = convertImagePixels(data, image.width, image.height, format | 0, type | 0, {
-      premultiplyAlpha: super.getParameter(this.UNPACK_PREMULTIPLY_ALPHA_WEBGL),
-      flipY: super.getParameter(this.UNPACK_FLIP_Y_WEBGL),
+      premultiplyAlpha: !image.bitmap && super.getParameter(this.UNPACK_PREMULTIPLY_ALPHA_WEBGL),
+      flipY: !image.bitmap && super.getParameter(this.UNPACK_FLIP_Y_WEBGL),
       bottomUp: image.bottomUp,
       premultiplied: image.premultiplied,
       colorSpace,
