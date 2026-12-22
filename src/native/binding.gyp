@@ -9,14 +9,14 @@
   'conditions': [
     ['platform == "mac"', {'variables': {'platform': 'darwin'}}],
     ['platform == "win"', {'variables': {'platform': 'win32'}}],
-    ['OS == "linux"', {'variables': {'libc': '<!(node "src/libc.js")'}}]
+    ['OS == "linux"', {'variables': {'libc': '<!(node "../libc.js")'}}]
   ],
   'targets': [
     {
       'target_name': 'webgl',
       'variables': {
         # The folder in deps/ with the ANGLE libraries for this target. src/angle.js downloads them first when they're missing, as they are in the npm package.
-        'angle_dir': '<!(node "src/angle.js" "<(OS)" "<(target_arch)" "<(libc)")',
+        'angle_dir': '<!(node "../angle.js" "<(OS)" "<(target_arch)" "<(libc)")',
       },
       'defines': [
         'VERSION=1.0.0'
@@ -26,18 +26,18 @@
         '-Werror=return-type'
       ],
       'sources': [
-          'src/native/bindings.cc',
-          'src/native/webgl.cc',
-          'src/native/SharedLibrary.cc',
-          'src/native/angle-loader/egl_loader.cc',
-          'src/native/angle-loader/gles_loader.cc'
+          'bindings.cc',
+          'webgl.cc',
+          'SharedLibrary.cc',
+          'angle-loader/egl_loader.cc',
+          'angle-loader/gles_loader.cc'
       ],
       'include_dirs': [
-        '<(module_root_dir)/deps/include',
-        "src/native/angle-includes"
+        '<(module_root_dir)/../../deps/include',
+        "angle-includes"
       ],
       'library_dirs': [
-        '<(module_root_dir)/deps/<(platform)'
+        '<(module_root_dir)/../../deps/<(platform)'
       ],
       'conditions': [
         ['OS=="mac"', {
@@ -60,8 +60,8 @@
               {
                 'destination': '<(PRODUCT_DIR)',
                 'files': [
-                  '<(module_root_dir)/<(angle_dir)/libEGL.dylib',
-                  '<(module_root_dir)/<(angle_dir)/libGLESv2.dylib',
+                  '<(module_root_dir)/../../<(angle_dir)/libEGL.dylib',
+                  '<(module_root_dir)/../../<(angle_dir)/libGLESv2.dylib',
                 ]
               }
            ]
@@ -84,11 +84,11 @@
               {
                 'destination': '<(PRODUCT_DIR)',
                 'files': [
-                  '<(module_root_dir)/<(angle_dir)/libEGL.so',
-                  '<(module_root_dir)/<(angle_dir)/libGLESv2.so',
-                  '<(module_root_dir)/<(angle_dir)/libvulkan.so.1',
-                  '<(module_root_dir)/<(angle_dir)/libvk_swiftshader.so',
-                  '<(module_root_dir)/<(angle_dir)/vk_swiftshader_icd.json',
+                  '<(module_root_dir)/../../<(angle_dir)/libEGL.so',
+                  '<(module_root_dir)/../../<(angle_dir)/libGLESv2.so',
+                  '<(module_root_dir)/../../<(angle_dir)/libvulkan.so.1',
+                  '<(module_root_dir)/../../<(angle_dir)/libvk_swiftshader.so',
+                  '<(module_root_dir)/../../<(angle_dir)/vk_swiftshader_icd.json',
                 ]
               }
            ]
@@ -145,8 +145,8 @@
               {
                 'destination': '<(PRODUCT_DIR)',
                 'files': [
-                  '<(module_root_dir)/<(angle_dir)/libEGL.dll',
-                  '<(module_root_dir)/<(angle_dir)/libGLESv2.dll',
+                  '<(module_root_dir)/../../<(angle_dir)/libEGL.dll',
+                  '<(module_root_dir)/../../<(angle_dir)/libGLESv2.dll',
                 ]
               }
            ]

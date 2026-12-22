@@ -12,6 +12,7 @@
   },
   "scripts": {
     "build": "cd scripts && node build.mjs",
+    "build-from-source": "cd scripts && node build.mjs",
     "upload-release": "cd scripts && node upload-release.mjs",
     "publish-platforms": "cd scripts && node publish-platforms.mjs",
     "release": "cd scripts && node release.mjs",
@@ -47,7 +48,6 @@
   "types": "index.d.ts",
   "author": "Mikola Lysenko",
   "license": "BSD-2-Clause",
-  "gypfile": false,
   "optionalDependencies": {
     "@kmamal/gl-linux-x64": "10.0.0-14",
     "@kmamal/gl-linux-arm64": "10.0.0-14",

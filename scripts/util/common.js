@@ -3,7 +3,8 @@ const Path = require('node:path')
 
 const dir = {}
 dir.root = Path.resolve(__dirname, '../..')
-dir.build = Path.join(dir.root, 'build')
+dir.native = Path.join(dir.root, 'src/native')
+dir.build = Path.join(dir.native, 'build')
 dir.release = Path.join(dir.build, 'Release')
 dir.dist = Path.join(dir.root, 'dist')
 dir.publish = Path.join(dir.root, 'publish')

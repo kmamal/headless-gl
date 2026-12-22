@@ -31,7 +31,7 @@ npm install node-gyp detect-libc
 Then run the build inside the installed package:
 
 ```bash
-npm explore @kmamal/gl -- npm run build
+npm explore @kmamal/gl -- npm run build-from-source
 ```
 
 The binaries land in `node_modules/@kmamal/gl/dist/`, and take precedence over the prebuilt package.
@@ -62,6 +62,7 @@ You can also copy `dist/` anywhere you like (for example next to a packaged app)
 These npm scripts in `package.json` can help you:
 
 - `npm run clean` deletes all folders that the build creates, as well as `node_modules`.
+- `npm run build-from-source` is the same as `build`, under the name that the other `@kmamal` binding packages use for in-place builds.
 - `npm run build` calls `node-gyp` to build the package and collects the addon, ANGLE and the license texts into `dist/`.
 - `GL_FROM_SOURCE=1 npm test` runs `build` before the tests.
 

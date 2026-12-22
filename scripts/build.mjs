@@ -17,7 +17,7 @@ let archFlag = ''
 if (process.env.CROSS_COMPILE_ARCH) { archFlag = `--arch ${process.env.CROSS_COMPILE_ARCH}` }
 
 process.chdir(C.dir.root)
-execSync(`npx -y node-gyp rebuild ${archFlag} -j max --verbose`, { stdio: 'inherit' })
+execSync(`npx -y node-gyp rebuild --directory="${C.dir.native}" ${archFlag} -j max --verbose`, { stdio: 'inherit' })
 
 console.log("install to", C.dir.dist)
 await Fs.promises.mkdir(C.dir.dist, { recursive: true })
