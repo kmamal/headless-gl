@@ -18,10 +18,10 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
-const { cases } = require('@stackgl/gl-conformance/webgl2')
+const { cases } = require('@kmamal/gl-conformance/webgl2')
 const { requestedBackend, backendsToTry } = require('../../src/javascript/backend')
 
-const CLI = require.resolve('@stackgl/gl-conformance/webgl2-cli.js')
+const CLI = require.resolve('@kmamal/gl-conformance/webgl2-cli.js')
 const ENVIRONMENT = path.join(__dirname, 'environment.js')
 const STATUSES = { 0: 'pass', 1: 'fail', 2: 'threw', 3: 'timeout' }
 const NOT_PASSING = ['fail', 'threw', 'timeout', 'crash', 'flaky']

@@ -1,5 +1,5 @@
 const util = require('node:util')
-const NativeWebGL = require('bindings')('webgl')
+const NativeWebGL = require('./load-addon').loadAddon()
 const { WebGLRenderingContext: NativeWebGLRenderingContext } = NativeWebGL
 process.on('exit', NativeWebGL.cleanup)
 
