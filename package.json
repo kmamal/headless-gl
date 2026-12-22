@@ -1,6 +1,6 @@
 {
   "name": "@kmamal/gl",
-  "version": "10.0.0-15",
+  "version": "10.0.0-16",
   "description": "Fork of `gl` that can render to windows",
   "main": "index.js",
   "browser": "src/javascript/browser-index.js",
@@ -51,11 +51,11 @@
   "author": "Mikola Lysenko",
   "license": "BSD-2-Clause",
   "optionalDependencies": {
-    "@kmamal/gl-linux-x64": "10.0.0-15",
-    "@kmamal/gl-linux-arm64": "10.0.0-15",
-    "@kmamal/gl-darwin-x64": "10.0.0-15",
-    "@kmamal/gl-darwin-arm64": "10.0.0-15",
-    "@kmamal/gl-win32-x64": "10.0.0-15",
-    "@kmamal/gl-win32-arm64": "10.0.0-15"
+    "@kmamal/gl-linux-x64": "10.0.0-16",
+    "@kmamal/gl-linux-arm64": "10.0.0-16",
+    "@kmamal/gl-darwin-x64": "10.0.0-16",
+    "@kmamal/gl-darwin-arm64": "10.0.0-16",
+    "@kmamal/gl-win32-x64": "10.0.0-16",
+    "@kmamal/gl-win32-arm64": "10.0.0-16"
   }
 }
