@@ -496,6 +496,10 @@ static EGLDisplay GetDisplay(const std::string &backend, std::string &errorMessa
   // ANGLE's platform methods are shared by all its displays, and each display it creates resets them, unless it's created with them, so every display is.
   attributes.push_back(AngleLog::PLATFORM_METHODS_ATTRIBUTE);
   attributes.push_back(reinterpret_cast<EGLAttrib>(AngleLog::PlatformMethods()));
+  // WebGL clamps point sizes to the supported range, so a point smaller than a pixel is drawn as one. With multisampling a GPU would otherwise drop it.
+  static const char *enabledFeatures[] = {"clampPointSize", nullptr};
+  attributes.push_back(EGL_FEATURE_OVERRIDES_ENABLED_ANGLE);
+  attributes.push_back(reinterpret_cast<EGLAttrib>(enabledFeatures));
   attributes.push_back(EGL_NONE);
 
   lastEGLMessage.clear();
